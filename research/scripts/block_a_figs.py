@@ -2,6 +2,7 @@
 no figure titles (LaTeX caption carries them). A fixed per-solver colour map keeps each solver the
 same colour in every panel/figure. dp_full is dropped from the gap plots (it is the oracle, gap 0)
 except A5 where its runtime is the point."""
+import os
 import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
@@ -12,7 +13,7 @@ PLACEMENT = ["carla", "dp_rings", "dp_carla", "dp_rings_refine", "dp_carla_refin
 BASELINES = ["rda", "carla_sample", "dp_sample"]  # non-argmin refs (RDA + generative): carla_sample (constrained, near-feasible) vs dp_sample (joint, off-scale). dp_sample here is the CALIBRATED fitted-tail model -- the same generative model reported in Blocks B/C -- surfaced under its canonical name (see _consolidate_sample); rda_guided broken -> not plotted
 REGIMES = ["true", "dist_noise=0.15", "dist_sampled", "anchor_disturb=1000m", "anchor_remove"]
 RLAB = ["true", "noise", "sampled", "anchor\njitter", "anchor\nremove"]
-B = "research/out/block_a"
+B = os.environ.get("BLOCK_A_DIR", "research/out/block_a")  # override to render the clean rerun
 
 # House style (per-solver colour+marker+linestyle, hollow faces) lives in block_a_style so Block A,
 # Block B, the robust companions, and any future figure share it. Import; do not redefine.
@@ -194,37 +195,51 @@ def a8(w):
 
 
 def a4():
-    LAD = ["carla", "dp_rings", "dp_carla", "dp_rings_refine", "dp_carla_refine"]  # dp_full = oracle (0), omitted
-    fig, ax = plt.subplots(figsize=(9, 4.8)); width = 0.8 / len(WORLDS); x = np.arange(len(LAD))
-    ax.axhline(0, color="0.6", lw=0.8, ls="--", zorder=0)
+    # ladder (exactness progression) + the two off-scale baselines; dp_full = oracle (gap 0), omitted.
+    # LOG y so the ladder's sub-metre-to-few-metre gaps and rda/carla_sample's tens-of-metres coexist.
+    LAD = ["carla", "dp_rings", "dp_carla", "dp_rings_refine", "dp_carla_refine", "rda", "carla_sample"]
+    FLOOR = 0.05  # display floor: gaps are >=0 (oracle is the min); clip so log can render near-zero bars
+    fig, ax = plt.subplots(figsize=(10, 4.8)); width = 0.8 / len(WORLDS); x = np.arange(len(LAD))
     hatch = {"gauss_hannover": None, "osm_hannover": "//", "two_zone": ".."}
     for wi, w in enumerate(WORLDS):
         raw = pd.read_csv(f"{B}/{w}/4_generation_raw.csv")
         piv = raw.pivot_table(index="unique_person_id", columns="solver", values="dev_m"); orc = piv["dp_full"]
         m, e = [], []
         for s in LAD:
+            if s not in piv:
+                m.append(np.nan); e.append(np.nan); continue
             g = (piv[s] - orc).to_numpy(float); ok = ~np.isnan(g)
-            m.append(np.nanmean(g)); e.append(np.nanstd(g[ok], ddof=1) / np.sqrt(ok.sum()) if ok.sum() > 1 else np.nan)
-        ax.bar(x + wi * width - 0.4 + width / 2, m, width, yerr=e, capsize=2, label=TITLE[w],
+            mean = np.nanmean(g)
+            m.append(max(mean, FLOOR))   # clip for log display (true value ~0 for the most exact rungs)
+            e.append(np.nanstd(g[ok], ddof=1) / np.sqrt(ok.sum()) if ok.sum() > 1 else np.nan)
+        ax.bar(x + wi * width - 0.4 + width / 2, m, width, label=TITLE[w],
                color=[COL[s] for s in LAD], hatch=hatch[w], edgecolor="white")
-    ax.set_xticks(x); ax.set_xticklabels(LAD, rotation=20, ha="right"); ax.set_ylabel("metres above oracle")
-    # legend: worlds are hatches (bars are solver-coloured)
+    ax.set_yscale("log"); ax.set_ylim(bottom=FLOOR * 0.8)  # bars span [axis-bottom, value] on log
+    ax.set_xticks(x); ax.set_xticklabels(LAD, rotation=20, ha="right")
+    ax.set_ylabel("metres above oracle (log)")
     from matplotlib.patches import Patch
     ax.legend(handles=[Patch(facecolor="0.7", hatch=hatch[w], edgecolor="white", label=TITLE[w]) for w in WORLDS])
-    ax.grid(alpha=0.3, axis="y"); fig.tight_layout()
+    ax.grid(alpha=0.3, axis="y", which="both"); fig.tight_layout()
     fig.savefig(f"{B}/A4_generation_cross.pdf"); plt.close(fig); print("wrote A4_generation_cross.pdf")
 
 
-panel(a1, "A1_gap_difficulty.pdf")
-panel(a1b, "A1b_baselines.pdf")
-panel(a2, "A2_frontier.pdf")
-panel(a2_norda, "A2b_frontier_norda.pdf")  # additional: same frontier, rda excluded (placement family zoom)
-panel(a2_norda_lin, "A2c_frontier_norda_lin.pdf")  # additional: rda excluded, linear axes
-panel(a3, "A3_scaling.pdf")
-a4()
+def _safe(fn, *a):  # skip a figure whose source CSV is absent (e.g. a partial dir like block_a_clean)
+    try:
+        fn(*a)
+    except FileNotFoundError as e:
+        print(f"skip {fn.__name__}: missing {os.path.basename(str(e).split(chr(39))[-2]) if chr(39) in str(e) else e}")
+
+
+_safe(panel, a1, "A1_gap_difficulty.pdf")
+_safe(panel, a1b, "A1b_baselines.pdf")
+_safe(panel, a2, "A2_frontier.pdf")
+_safe(panel, a2_norda, "A2b_frontier_norda.pdf")  # additional: same frontier, rda excluded (placement family zoom)
+_safe(panel, a2_norda_lin, "A2c_frontier_norda_lin.pdf")  # additional: rda excluded, linear axes
+_safe(panel, a3, "A3_scaling.pdf")
+_safe(a4)
 # a7() is DEPRECATED -- A7 density-trade superseded by A8 (density x length). Not generated.
 for _w in WORLDS:
-    a8(_w)
-panel(a5, "A5_nwall.pdf")
+    _safe(a8, _w)
+_safe(panel, a5, "A5_nwall.pdf")
 # a6 (recall sweep) DEPRECATED -- removed from the paper (dead flat line; result kept as prose). Not generated.
 print("DONE")

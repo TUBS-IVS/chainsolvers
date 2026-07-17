@@ -20,7 +20,7 @@ from block_a_style import COL, line as _line, apply_paper_style, WORLD_NAME, leg
 apply_paper_style()
 TITLE = WORLD_NAME
 WORLDS = ["gauss_hannover", "osm_hannover", "two_zone"]
-B = "research/out/block_a"
+B = os.environ.get("BLOCK_A_DIR", "research/out/block_a")  # override to render the clean rerun
 
 PLACEMENT = ["carla", "dp_rings", "dp_carla", "dp_rings_refine", "dp_carla_refine"]  # dp_full = oracle (0)
 BASELINES = ["rda", "carla_sample", "dp_sample"]  # off-scale refs (log y). dp_sample = the calibrated fitted-tail model (== Blocks B/C), surfaced under its canonical name via _consolidate_sample
