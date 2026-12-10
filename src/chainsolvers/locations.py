@@ -504,7 +504,7 @@ class Locations:
         )
 
         # Scores (k,)
-        scores = scorer.score(potentials=pots, dist_deviations=ddev).astype(float, copy=False)
+        scores = scorer.score(potentials=pots, dist_deviations=ddev, act_type=act_type).astype(float, copy=False)
         sel_idx = selector.select(scores, sel_candidates, selection_strategy, coords=coords, rng=rng)
 
         # Slice and return
@@ -591,8 +591,8 @@ class Locations:
             if np.any(temp_deviations > 0.01):
                 raise ValueError("Total deviations should be zero in no-iteration case.")
 
-        temp_scores = scorer.score(potentials=cand_pots, dist_deviations=temp_deviations)
-        scores = scorer.score(potentials=cand_pots, dist_deviations=permanent_deviations)
+        temp_scores = scorer.score(potentials=cand_pots, dist_deviations=temp_deviations, act_type=act_type)
+        scores = scorer.score(potentials=cand_pots, dist_deviations=permanent_deviations, act_type=act_type)
 
         sel_idx = selector.select(
             scores=temp_scores, # use temp scores for heuristics
