@@ -50,13 +50,13 @@ class Scorer:
     ----------
     activity_weights : mapping, optional
         Per-activity-type overrides of the global weights, ``{act_type: {"pot_weight": w,
-        "dist_dev_weight": w}}``. An entry may hold one or both keys; a key that is absent
-        keeps the global value for that type. Any other key, a non-mapping or empty entry,
+        "dist_dev_weight": w}}``. Every entry must hold both keys (no partial entries, so no
+        silent fallback to the global value); a missing or unknown key, a non-mapping entry,
         or a negative / non-finite value raises ``ValueError``. The override applies only
         when :meth:`score` is called with that ``act_type``; for ``act_type=None`` or a type
         without an entry the global pair applies, so a scorer without ``activity_weights``
-        scores exactly as before. The DP solvers (``dp.py``) read only the global weights
-        and do not apply these overrides.
+        scores exactly as before. Only the CARLA family applies the overrides; the DP solvers
+        (``dp.py``) refuse a scorer with non-empty ``activity_weights`` at construction.
     """
 
     _WEIGHT_KEYS = ("pot_weight", "dist_dev_weight")
@@ -77,7 +77,6 @@ class Scorer:
         # the historical default), "log1p" (= log(1+P), the calibrated-MNL form), or "log".
         self.attr_transform = str(attr_transform)
         # validated, normalised copy: {act_type: {"pot_weight": float, "dist_dev_weight": float}}
-        # holding only the keys the caller gave (missing key -> global value at score time)
         self.activity_weights = self._validate_activity_weights(activity_weights)
 
     @classmethod
@@ -88,16 +87,22 @@ class Scorer:
             raise ValueError("activity_weights must be a mapping {act_type: {weight_name: value}}.")
         out: dict = {}
         for act_type, entry in activity_weights.items():
-            if not isinstance(entry, Mapping) or not entry:
+            if not isinstance(entry, Mapping):
                 raise ValueError(
-                    f"activity_weights[{act_type!r}] must be a non-empty mapping with keys "
-                    f"from {cls._WEIGHT_KEYS}, got {entry!r}."
+                    f"activity_weights[{act_type!r}] must be a mapping holding both "
+                    f"{cls._WEIGHT_KEYS}, got {entry!r}."
                 )
             unknown = sorted(str(k) for k in entry if k not in cls._WEIGHT_KEYS)
             if unknown:
                 raise ValueError(
                     f"activity_weights[{act_type!r}] has unknown key(s) {unknown}; "
                     f"allowed keys are {cls._WEIGHT_KEYS}."
+                )
+            missing = [k for k in cls._WEIGHT_KEYS if k not in entry]
+            if missing:
+                raise ValueError(
+                    f"activity_weights[{act_type!r}] must hold both {cls._WEIGHT_KEYS}; "
+                    f"missing {missing}."
                 )
             clean = {}
             for key, value in entry.items():
@@ -118,12 +123,9 @@ class Scorer:
     def _weights_for(self, act_type: "str | None") -> "tuple[float, float]":
         """(pot_weight, dist_dev_weight) for ``act_type``: its override where given, else the global pair."""
         override = self.activity_weights.get(act_type) if act_type is not None else None
-        if not override:
+        if override is None:
             return self.pot_weight, self.dist_dev_weight
-        return (
-            override.get("pot_weight", self.pot_weight),
-            override.get("dist_dev_weight", self.dist_dev_weight),
-        )
+        return override["pot_weight"], override["dist_dev_weight"]
 
     def _attr(self, potentials: np.ndarray) -> np.ndarray:
         p = np.asarray(potentials, dtype=float)

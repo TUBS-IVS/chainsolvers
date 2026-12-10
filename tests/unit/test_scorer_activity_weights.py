@@ -32,7 +32,7 @@ def test_activity_weights_override_globals():
         dist_dev_weight=1.0,
         activity_weights={
             "shop": {"pot_weight": 0.5, "dist_dev_weight": 4.0},
-            "visit": {"dist_dev_weight": 3.0},  # partial: pot_weight stays global
+            "visit": {"pot_weight": 2.0, "dist_dev_weight": 3.0},
         },
     )
     # type with an entry: its own pair
@@ -40,7 +40,7 @@ def test_activity_weights_override_globals():
         scorer.score(potentials=POTS, dist_deviations=DDEV, act_type="shop"),
         0.5 * POTS - 4.0 * DDEV,
     )
-    # partial entry: given key overrides, missing key falls back to the global value
+    # second type with its own pair (pot_weight happens to equal the global one)
     np.testing.assert_array_equal(
         scorer.score(potentials=POTS, dist_deviations=DDEV, act_type="visit"),
         2.0 * POTS - 3.0 * DDEV,
@@ -54,12 +54,12 @@ def test_activity_weights_override_globals():
         scorer.score(potentials=POTS, dist_deviations=DDEV), global_scores
     )
     # the override also applies in the single-signal modes
-    geo = Scorer("geometric", activity_weights={"shop": {"dist_dev_weight": 4.0}})
+    geo = Scorer("geometric", activity_weights={"shop": {"pot_weight": 1.0, "dist_dev_weight": 4.0}})
     np.testing.assert_array_equal(
         geo.score(dist_deviations=DDEV, act_type="shop"), -4.0 * DDEV
     )
     pot = Scorer("potential", attr_transform="log1p",
-                 activity_weights={"shop": {"pot_weight": 3.0}})
+                 activity_weights={"shop": {"pot_weight": 3.0, "dist_dev_weight": 1.0}})
     np.testing.assert_array_equal(
         pot.score(potentials=POTS, act_type="shop"), 3.0 * np.log1p(POTS)
     )
@@ -86,17 +86,24 @@ def test_no_activity_weights_is_identical(mode, transform):
         assert with_type.tobytes() == plain.tobytes(), name
 
 
+@pytest.mark.parametrize("partial", [{"pot_weight": 1.0}, {"dist_dev_weight": 1.0}])
+def test_partial_activity_weight_entry_raises(partial):
+    # an entry must hold BOTH weights: no silent fallback to the global value
+    with pytest.raises(ValueError, match="both"):
+        Scorer(activity_weights={"shop": partial})
+
+
 def test_invalid_activity_weights_raise():
     with pytest.raises(ValueError):
         Scorer(activity_weights={"shop": {"pot_weigth": 1.0}})  # typo'd key
     with pytest.raises(ValueError):
-        Scorer(activity_weights={"shop": {"pot_weight": 1.0, "extra": 2.0}})
+        Scorer(activity_weights={"shop": {"pot_weight": 1.0, "dist_dev_weight": 1.0, "extra": 2.0}})
     with pytest.raises(ValueError):
-        Scorer(activity_weights={"shop": {"dist_dev_weight": -0.1}})
+        Scorer(activity_weights={"shop": {"pot_weight": 1.0, "dist_dev_weight": -0.1}})
     with pytest.raises(ValueError):
-        Scorer(activity_weights={"shop": {"pot_weight": -1.0}})
+        Scorer(activity_weights={"shop": {"pot_weight": -1.0, "dist_dev_weight": 1.0}})
     with pytest.raises(ValueError):
-        Scorer(activity_weights={"shop": {"pot_weight": float("nan")}})
+        Scorer(activity_weights={"shop": {"pot_weight": float("nan"), "dist_dev_weight": 1.0}})
     with pytest.raises(ValueError):
         Scorer(activity_weights={"shop": 1.0})  # entry is not a mapping
     with pytest.raises(ValueError):
@@ -152,3 +159,36 @@ def test_locations_pass_act_type_to_scorer():
     )
     # temp and permanent scores: two calls, both with the segment's act_type
     assert rec.act_types == ["shop", "shop"]
+
+
+DP_SOLVERS = ["dp_rings", "dp_carla", "dp_rings_refine", "dp_carla_refine",
+              "dp_carla_pot", "dp_full", "milp", "dp_sample"]
+
+
+@pytest.mark.parametrize("solver", DP_SOLVERS)
+def test_dp_solvers_reject_activity_weights(solver):
+    from chainsolvers import run
+
+    ids = {"shop": np.array(["a", "b"], dtype=object)}
+    coords = {"shop": np.array([[1.0, 0.0], [2.0, 0.0]])}
+    pots = {"shop": np.ones(2)}
+    weights = {"shop": {"pot_weight": 1.0, "dist_dev_weight": 2.0}}
+    with pytest.raises(ValueError, match="CARLA"):
+        run.setup(locations_tuple=(ids, coords, pots), solver=solver,
+                  scorer=Scorer("combined", activity_weights=weights), rng_seed=1)
+    # empty / None map keeps today's behaviour: the solver is built
+    for ok in (None, {}):
+        run.setup(locations_tuple=(ids, coords, pots), solver=solver,
+                  scorer=Scorer("combined", activity_weights=ok), rng_seed=1)
+
+
+@pytest.mark.parametrize("solver", ["carla", "carla_sample"])
+def test_carla_family_accepts_activity_weights(solver):
+    from chainsolvers import run
+
+    ids = {"shop": np.array(["a", "b"], dtype=object)}
+    coords = {"shop": np.array([[1.0, 0.0], [2.0, 0.0]])}
+    pots = {"shop": np.ones(2)}
+    weights = {"shop": {"pot_weight": 1.0, "dist_dev_weight": 2.0}}
+    run.setup(locations_tuple=(ids, coords, pots), solver=solver,
+              scorer=Scorer("combined", activity_weights=weights), rng_seed=1)
