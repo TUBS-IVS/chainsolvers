@@ -379,3 +379,54 @@ def test_unknown_anchor_strategy_is_rejected_at_construction():
     with pytest.raises(ValueError, match="anchor_strategy"):
         Carla(_single_candidate_locations(), _scorer(), Selector(), np.random.default_rng(0),
               anchor_strategy="middle")
+
+
+# ----------------------------------------------------------------------------------------------
+# 6) no-expansion ring hit: one-leg sides are charged on the weighted path, whatever the beta
+# ----------------------------------------------------------------------------------------------
+#
+# The KD-tree ring test and np.hypot need not round identically: a point can be accepted on the
+# zero-width ring of radius R around the origin (found without widening, iterations == 0) while
+# |hypot(point) - R| is one ulp (2.27e-13 m at ~1030 m). With beta = 1e15 that is a penalty of
+# about 227. The reviewer's point is used; R is set one ulp above its hypot here, because whether
+# the platform's own hypot lands exactly on the reviewer's R varies (it does in the eqasim env), and
+# the ring search outcome is pinned below, so the case does not depend on platform rounding.
+
+BOUNDARY_POINT = np.array([433.7182218093231, 934.0884899637416])
+BOUNDARY_RADIUS = float(np.nextafter(np.hypot(*BOUNDARY_POINT), np.inf))
+
+
+def _boundary_overlap(scorer, monkeypatch):
+    locs = Locations(identifiers={"shop": np.array(["shop_0"], dtype=object)},
+                     coordinates={"shop": BOUNDARY_POINT[None, :].copy()},
+                     potentials={"shop": np.array([3.0])})
+    # pin the "found without widening" outcome, independent of the platform's rounding
+    monkeypatch.setattr(locs, "get_overlapping_rings_candidates",
+                        lambda *a, **k: ((np.array(["shop_0"], dtype=object),
+                                          BOUNDARY_POINT[None, :].copy(), np.array([3.0])), 0))
+    end = np.array([1500.0, 0.0])
+    _, _, _, scores = locs.get_best_overlap_candidates(
+        act_type="shop", start_coord=np.array([0.0, 0.0]), end_coord=end,
+        distances_start_to_act=np.array([BOUNDARY_RADIUS]),
+        distances_act_to_end=np.array([700.0, 900.0]),     # envelope [200, 1600] contains the point
+        scorer=scorer, selector=Selector(), selection_strategy="top_n",
+        start_leg_act_types=("shop",), end_leg_act_types=("leisure", "leisure"),
+    )
+    return float(scores[0])
+
+
+def test_no_expansion_hit_charges_one_leg_side_on_weighted_path(monkeypatch):
+    beta = 1e15
+    scorer = Scorer("combined", activity_weights={"shop": {"pot_weight": 2.0, "dist_dev_weight": beta}})
+    dev = abs(float(np.hypot(*BOUNDARY_POINT)) - BOUNDARY_RADIUS)
+    assert dev > 0.0                                   # the premise of the boundary case
+    expected = 2.0 * 3.0 - beta * dev                  # the end side has two legs: not charged here
+    assert _boundary_overlap(scorer, monkeypatch) == pytest.approx(expected, rel=1e-12)
+    assert abs(expected - 6.0) > 100.0                 # the penalty is not negligible at this beta
+
+
+def test_no_expansion_hit_keeps_the_old_shortcut_without_overrides(monkeypatch):
+    # unweighted path: bitwise d8d8ae7, the one-leg side is not charged at iterations == 0
+    for aw in (None, {}):
+        scorer = Scorer("combined", pot_weight=2.0, dist_dev_weight=1e15, activity_weights=aw)
+        assert _boundary_overlap(scorer, monkeypatch) == 6.0

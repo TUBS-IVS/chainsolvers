@@ -635,7 +635,11 @@ class _OldSignatureSubclass(Scorer):
 
 
 class _KwargsSubclass(Scorer):
-    """Subclass that forwards **kwargs and names nothing: the inherited flags apply."""
+    """Subclass that forwards **kwargs to Scorer.score and opts in on its own class (inherited
+    flags do not count for an overridden **kwargs score)."""
+
+    accepts_act_type = True
+    accepts_deviation_act_types = True
 
     def score(self, **kwargs):
         return super().score(**kwargs)
@@ -656,7 +660,7 @@ def test_old_signature_scorer_subclass_is_called_the_old_way(solver):
 
 
 @pytest.mark.parametrize("solver", ["carla", "carla_sample"])
-def test_kwargs_scorer_subclass_uses_the_inherited_opt_in(solver):
+def test_kwargs_scorer_subclass_with_own_opt_in_gets_the_keywords(solver):
     df = pd.DataFrame(_chain("p", MIXED_TYPES, MIXED_DISTANCES))
     weights = {"shop": {"pot_weight": 0.5, "dist_dev_weight": 3.0},
                "leisure": {"pot_weight": 2.0, "dist_dev_weight": 0.2}}
@@ -693,3 +697,52 @@ def test_legacy_path_with_activity_weights_warns_once(caplog):
     # the library Scorer takes both keywords: nothing logged
     assert _keyword_log_records(caplog, Scorer("combined", activity_weights={
         "shop": {"pot_weight": 1.0, "dist_dev_weight": 2.0}})) == []
+
+
+class _LegacyForwardingSubclass(Scorer):
+    """Written against d8d8ae7: a Scorer subclass whose **kwargs score forwards to a delegate with
+    the old documented signature. It inherits accepts_* = True but does not declare them itself."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.legacy_delegate = _LegacyScorer()
+
+    def score(self, **kwargs):
+        return self.legacy_delegate.score(**kwargs)
+
+
+@pytest.mark.parametrize("solver", ["carla", "carla_sample"])
+def test_legacy_forwarding_scorer_subclass_is_called_the_old_way(solver):
+    df = pd.DataFrame(_chain("p", MIXED_TYPES, MIXED_DISTANCES))
+
+    def run_with(scorer):
+        ctx = run.setup(locations_tuple=_typed_grid(POT_OF_TYPE), solver=solver, scorer=scorer, rng_seed=7)
+        rdf, _, valid = run.solve(ctx=ctx, plans_df=df)
+        assert valid
+        return list(rdf.to_act_identifier)
+
+    wrapper = _LegacyForwardingSubclass("combined")
+    # inherited flags are no opt-in: no TypeError from the delegate, d8d8ae7 placements
+    # (Scorer("combined") is pinned to d8d8ae7 by the golden in test_leg_attributed_objective)
+    assert run_with(wrapper) == run_with(Scorer("combined"))
+    assert wrapper.legacy_delegate.n_calls >= 4
+
+
+class _InstanceOptInForwarder:
+    def __init__(self, delegate):
+        self.delegate = delegate
+        self.accepts_act_type = True                 # explicit per-instance declaration
+        self.accepts_deviation_act_types = True
+        self.seen = []
+
+    def score(self, **kwargs):
+        self.seen.append(kwargs.get("deviation_act_types"))
+        return self.delegate.score(**kwargs)
+
+
+def test_instance_level_opt_in_counts():
+    df = pd.DataFrame(_chain("p", MIXED_TYPES, MIXED_DISTANCES))
+    sc = _InstanceOptInForwarder(Scorer("combined"))
+    ctx = run.setup(locations_tuple=_typed_grid(POT_OF_TYPE), solver="carla", scorer=sc, rng_seed=7)
+    _, _, valid = run.solve(ctx=ctx, plans_df=df)
+    assert valid and sc.seen and None not in sc.seen

@@ -219,11 +219,12 @@ and likewise a custom `selector`. Two optional keywords carry the per-activity i
 An explicit parameter list wins. The solver passes a keyword if your `score` names it as a parameter that
 can be passed by keyword (positional-or-keyword or keyword-only), and does not pass it if `score` names it
 only positionally or does not name it at all. Only a `score(**kwargs)` that does not name the keyword is asked
-for an explicit opt-in, the class attribute `accepts_act_type = True` / `accepts_deviation_act_types = True`:
-a forwarding wrapper cannot vouch for its delegate, so without the attribute it is called with the legacy
-keywords. `cs.Scorer` names both keywords and also sets both attributes, so a `**kwargs` subclass inherits the
-opt-in, while a subclass that overrides `score` with the old `score(*, potentials, dist_deviations)` signature
-is called the old way. The signature is inspected once per scorer; a `TypeError` raised inside `score` is never
+for an explicit opt-in, `accepts_act_type = True` / `accepts_deviation_act_types = True`, declared on the class
+that defines that `score` (or set on the instance). A forwarding wrapper cannot vouch for its delegate, so
+without its own declaration it is called with the legacy keywords. Inherited flags do not count: a subclass of
+`cs.Scorer` that overrides `score`, with the old `score(*, potentials, dist_deviations)` signature or with a
+`score(**kwargs)` that does not declare the flags itself, is called the old way. `cs.Scorer` itself names both
+keywords in its signature. The signature is inspected once per scorer; a `TypeError` raised inside `score` is never
 retried. Existing scorers keep working unchanged; they just cannot use per-activity weights. This is logged
 once per scorer, at INFO, or at WARNING if the scorer has non-empty `activity_weights`: such a scorer gets the
 summed deviation charged at the placed activity's type, which is the recursion-dependent objective.

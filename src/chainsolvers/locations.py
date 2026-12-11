@@ -461,12 +461,14 @@ class Locations:
         parameter that can be passed by keyword (kind POSITIONAL_OR_KEYWORD or KEYWORD_ONLY), it
         is passed; if it names it only positionally, or does not name it and takes no
         ``**kwargs``, it is not passed. Only a ``score`` that takes ``**kwargs`` without naming
-        the keyword consults the opt-in class attribute ``accepts_<keyword> = True``: an opaque
-        forwarding wrapper cannot vouch for its delegate unless it says so. The flag is never
-        consulted for an explicit signature, so a subclass of
+        the keyword consults an explicit opt-in, ``accepts_<keyword> = True``, and only where it
+        is declared on the class that defines the running ``score`` (or on the instance itself):
+        an opaque forwarding wrapper cannot vouch for its delegate unless it says so, and an
+        inherited flag is no such declaration. So a subclass of
         :class:`~chainsolvers.scoring_selection.Scorer` that overrides ``score`` with the old
-        ``score(*, potentials, dist_deviations)`` signature is called the old way even though
-        it inherits ``accepts_* = True``.
+        ``score(*, potentials, dist_deviations)`` signature, or with a ``score(**kwargs)`` that
+        forwards to an old-style delegate, is called the old way even though it inherits
+        ``accepts_* = True`` from ``Scorer``.
 
         The signature is inspected once per scorer object and the result cached; a
         ``TypeError`` raised inside ``score`` is never retried. A scorer with non-empty
@@ -482,10 +484,20 @@ class Locations:
             by_keyword = (inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.KEYWORD_ONLY)
             takes_var_keyword = any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values())
 
+            # the class whose own namespace defines the running score (None: not a class method)
+            score_owner = next((c for c in type(scorer).__mro__ if "score" in vars(c)), None)
+            instance_attrs = getattr(scorer, "__dict__", {})
+
+            def declared_opt_in(name: str) -> bool:
+                flag = f"accepts_{name}"
+                if instance_attrs.get(flag) is True:
+                    return True
+                return score_owner is not None and vars(score_owner).get(flag) is True
+
             def accepts(name: str) -> bool:
                 if name in params:                   # explicit parameter list wins
                     return params[name].kind in by_keyword
-                return takes_var_keyword and getattr(scorer, f"accepts_{name}", False) is True
+                return takes_var_keyword and declared_opt_in(name)
 
             accepted = frozenset(n for n in self._OPTIONAL_SCORER_KEYWORDS if accepts(n))
             has_overrides = bool(getattr(scorer, "activity_weights", None))
@@ -494,7 +506,8 @@ class Locations:
                 logger.log(
                     level,
                     "[Locations] %s.score() does not take the keyword 'act_type' (named parameter, or "
-                    "**kwargs with accepts_act_type = True): calling it without the activity type, "
+                    "**kwargs with accepts_act_type = True declared on the class defining score): "
+                    "calling it without the activity type, "
                     "so per-activity weights cannot apply to this scorer%s.",
                     type(scorer).__name__,
                     " although it has activity_weights" if has_overrides else "",
@@ -503,7 +516,8 @@ class Locations:
                 logger.log(
                     level,
                     "[Locations] %s.score() does not take the keyword 'deviation_act_types' (named "
-                    "parameter, or **kwargs with accepts_deviation_act_types = True): it receives the "
+                    "parameter, or **kwargs with accepts_deviation_act_types = True declared on the class "
+                    "defining score): it receives the "
                     "summed 1-D distance deviation, so per-leg distance weights cannot apply%s.",
                     type(scorer).__name__,
                     " and its activity_weights give a recursion-dependent objective (the summed "
@@ -678,7 +692,9 @@ class Locations:
 
         - permanent (returned) scores are **leg-exact**: a single-leg side's concrete deviation is
           charged at that leg's type, so summed over the recursion every leg is charged once at
-          its own weight, whatever the anchor strategy;
+          its own weight, whatever the anchor strategy. Exception, only for a scorer without
+          ``activity_weights``: when the rings were hit without widening (``iterations == 0``) the
+          one-leg sides are not charged (< 0.01 m there), bitwise as on d8d8ae7;
         - temp (selection) scores are a **heuristic**: a side's envelope deviation is charged at
           the smallest weight among that side's legs (for a single-leg side, exactly that leg's
           weight). It is a lower bound of what the side's legs will be charged once placed, not
@@ -724,7 +740,12 @@ class Locations:
             start_types[0] if len(start_types) == 1 else tuple(start_types),
             end_types[0] if len(end_types) == 1 else tuple(end_types),
         ]
-        if iterations > 0:
+        # Weighted path (non-empty activity_weights): one-leg sides are always charged, so the kept
+        # score is leg-exact for any beta. Unweighted path: the historical shortcut (no concrete
+        # deviation when the rings were hit without widening, where it is < 0.01 m by the sanity
+        # check below) is kept so scores stay bitwise those of d8d8ae7.
+        weighted = bool(getattr(scorer, "activity_weights", None))
+        if iterations > 0 or weighted:
             if len(distances_start_to_act) == 1:
                 permanent_columns.append(
                     h.get_distance_deviations(cand_coords, start_coord, distances_start_to_act[0]))
@@ -733,7 +754,7 @@ class Locations:
                 permanent_columns.append(
                     h.get_distance_deviations(cand_coords, end_coord, distances_act_to_end[0]))
                 permanent_types.append(end_types[0])
-        else:
+        if iterations == 0:
             # Sanity check
             if np.any(temp_columns[0] + temp_columns[1] > 0.01):
                 raise ValueError("Total deviations should be zero in no-iteration case.")
