@@ -3,7 +3,8 @@ import logging
 import numbers
 from collections.abc import Mapping
 from enum import Enum
-from types import MappingProxyType
+
+from frozendict import frozendict
 
 from . import helpers as h
 
@@ -56,15 +57,35 @@ class Scorer:
         silent fallback to the global value). Keys are activity type names (non-empty strings
         without surrounding whitespace); values are real numbers >= 0 and finite (no bool, no
         strings). A missing or unknown key, a non-mapping entry or any invalid key or value
-        raises ``ValueError``. The mapping is stored as a read-only copy (``MappingProxyType``).
-        ``run.setup`` additionally rejects types that are not location types. The override applies only
-        when :meth:`score` is called with that ``act_type``; for ``act_type=None`` or a type
-        without an entry the global pair applies, so a scorer without ``activity_weights``
-        scores exactly as before. Only the CARLA family applies the overrides; the DP solvers
+        raises ``ValueError``. The mapping is stored as a read-only, picklable and deep-copyable
+        copy (nested ``frozendict``). ``run.setup`` additionally rejects types that are not
+        location types. Without ``activity_weights`` (``None`` or ``{}``) the scorer scores
+        exactly as before. Only the CARLA family applies the overrides; the DP solvers
         (``dp.py``) refuse a scorer with non-empty ``activity_weights`` at construction.
+
+    Which weight applies where (see :meth:`score` and README "Per-activity-type weights"):
+
+    - ``pot_weight`` comes from the type of the activity being placed (``act_type``).
+    - ``dist_dev_weight`` belongs to a *leg*, not to the placement call. A leg is charged at
+      the weight of its DESTINATION type if the solver places that activity, else (the leg ends
+      at a fixed location of the segment, e.g. home or work) at the weight of its ORIGIN type; a
+      leg between two fixed locations keeps the global weight (it is never scored). The CARLA
+      solvers pass each concrete leg deviation as its own column with the type it is charged
+      at (``deviation_act_types``), so a placement's final score does not depend on the order
+      in which the recursion places the activities. Abstract envelope deviations (the
+      selection heuristic for an internal anchor) are passed with a *group* of leg types and
+      charged at the smallest weight among them, see :meth:`score`.
+    - For ``act_type=None`` or a type without an entry the global weight applies.
+
+    ``accepts_act_type`` / ``accepts_deviation_act_types`` declare to the solvers that
+    :meth:`score` takes these keywords (see ``Locations._scorer_keywords``).
     """
 
     _WEIGHT_KEYS = ("pot_weight", "dist_dev_weight")
+
+    # Capability declarations read by the solvers (README "Custom scorers and selectors").
+    accepts_act_type = True
+    accepts_deviation_act_types = True
 
     def __init__(
         self,
@@ -81,13 +102,14 @@ class Scorer:
         # attractiveness form applied to potentials in POTENTIAL/COMBINED modes: "linear" (raw P,
         # the historical default), "log1p" (= log(1+P), the calibrated-MNL form), or "log".
         self.attr_transform = str(attr_transform)
-        # validated, read-only copy: {act_type: {"pot_weight": float, "dist_dev_weight": float}}
+        # validated, read-only copy (nested frozendict, so the scorer stays picklable and
+        # deep-copyable): {act_type: {"pot_weight": float, "dist_dev_weight": float}}
         self.activity_weights = self._validate_activity_weights(activity_weights)
 
     @classmethod
     def _validate_activity_weights(cls, activity_weights) -> Mapping:
         if activity_weights is None:
-            return MappingProxyType({})
+            return frozendict()
         if not isinstance(activity_weights, Mapping):
             raise ValueError("activity_weights must be a mapping {act_type: {weight_name: value}}.")
         out: dict = {}
@@ -128,8 +150,8 @@ class Scorer:
                         f"activity_weights[{act_type!r}][{key!r}] must be finite and >= 0, got {value!r}."
                     )
                 clean[key] = w
-            out[act_type] = MappingProxyType(clean)
-        return MappingProxyType(out)
+            out[act_type] = frozendict(clean)
+        return frozendict(out)
 
     def _weights_for(self, act_type: "str | None") -> "tuple[float, float]":
         """(pot_weight, dist_dev_weight) for ``act_type``: its override where given, else the global pair."""
@@ -146,19 +168,75 @@ class Scorer:
             return np.log(np.maximum(p, 1e-9))
         return np.log1p(p)
 
+    def _deviation_weight_of(self, entry) -> float:
+        """dist_dev_weight of one deviation column: a type (or None), or a non-empty tuple of
+        types whose smallest weight applies (an envelope shared by several legs)."""
+        if isinstance(entry, tuple):
+            if not entry:
+                raise ValueError("deviation_act_types: an entry that is a tuple must name at least one type.")
+            return min(self._weights_for(t)[1] for t in entry)
+        return self._weights_for(entry)[1]
+
+    def _combine_deviations(self, dist_deviations, deviation_act_types, dist_dev_weight):
+        """Return ``(weight, deviations)`` with the deviation penalty ``weight * deviations`` (k,).
+
+        Without ``deviation_act_types``: the 1-D deviations with ``dist_dev_weight`` (unchanged).
+        With them: ``dist_deviations`` is (k, m), column j charged at the weight of
+        ``deviation_act_types[j]``. If all columns resolve to the same weight (always the case
+        without overrides) the columns are summed first, left to right starting from zeros, and
+        that weight is applied once: bitwise the single-weight formula on the summed deviation
+        that the solvers computed before per-leg columns existed. Otherwise the penalty is the
+        weighted sum ``sum_j w_j * d_j`` with weight 1.
+        """
+        if deviation_act_types is None:
+            d = np.asarray(dist_deviations, dtype=float)
+            if d.ndim != 1:
+                raise ValueError("2-D dist_deviations need deviation_act_types (one entry per column).")
+            return dist_dev_weight, d
+        types = tuple(deviation_act_types)
+        cols = np.asarray(dist_deviations, dtype=float)
+        if cols.ndim != 2 or cols.shape[1] != len(types):
+            raise ValueError(
+                f"With deviation_act_types (length {len(types)}) dist_deviations must be 2-D "
+                f"(k, {len(types)}), got shape {cols.shape}."
+            )
+        weights = [self._deviation_weight_of(t) for t in types]
+        d = np.zeros(cols.shape[0], dtype=float)
+        if all(w == weights[0] for w in weights):
+            for j in range(len(types)):
+                d = d + cols[:, j]
+            return (weights[0] if weights else dist_dev_weight), d
+        for j, w in enumerate(weights):
+            d = d + w * cols[:, j]
+        return 1.0, d
+
     def score(
         self,
         *,
         potentials: np.ndarray | None = None,
         dist_deviations: np.ndarray | None = None,
         act_type: str | None = None,
+        deviation_act_types: "tuple | None" = None,
     ) -> np.ndarray:
         """Return raw (non-normalized) scores, 1-D (k,), higher = better.
 
-        `act_type` selects the per-activity weights from ``activity_weights``; without it, or
-        for a type without an entry, the global weights apply.
+        `act_type` is the type of the activity being placed; it selects ``pot_weight`` (and,
+        for 1-D ``dist_deviations``, also ``dist_dev_weight``) from ``activity_weights``.
+        Without it, or for a type without an entry, the global weights apply.
+
+        `deviation_act_types` attributes the distance deviation to legs: ``dist_deviations``
+        is then (k, m) and column j is charged at the ``dist_dev_weight`` of
+        ``deviation_act_types[j]`` (a type or None), or, for a tuple of types, at the smallest
+        of their weights. The CARLA solvers pass one column per concrete leg deviation, typed
+        by the leg rule in the class docstring (leg-exact), and one column per abstract
+        envelope deviation, typed by the group of legs the envelope spans (a heuristic lower
+        bound: the legs must jointly absorb at least that deviation, and no leg of the group
+        is charged less than the smallest weight).
         """
         pot_weight, dist_dev_weight = self._weights_for(act_type)
+        if dist_deviations is not None:
+            dist_dev_weight, dist_deviations = self._combine_deviations(
+                dist_deviations, deviation_act_types, dist_dev_weight)
 
         if self.mode is ScoreMode.GEOMETRIC:
             if dist_deviations is None:

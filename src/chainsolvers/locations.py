@@ -48,8 +48,8 @@ class Locations:
         self.coordinates = coordinates
         self.potentials = potentials
         self.stats_tracker = stats_tracker
-        # id(scorer) -> (scorer, accepts act_type); see _score
-        self._scorer_act_type_support: Dict[int, Tuple[Any, bool]] = {}
+        # id(scorer) -> (scorer, frozenset of the optional keywords it accepts); see _scorer_keywords
+        self._scorer_keyword_support: Dict[int, Tuple[Any, frozenset]] = {}
 
         self.trees = {}
         for act_type, coords in self.coordinates.items():
@@ -451,34 +451,77 @@ class Locations:
         # Concatenate per-intersection results (views if contiguous)
         return ids.reshape(-1), coords.reshape(-1, 2), pots.reshape(-1)
 
-    def _score(self, scorer, *, potentials, dist_deviations, act_type):
-        """Call ``scorer.score``, passing ``act_type`` only if the scorer's ``score`` accepts it.
+    # Optional keywords of the scorer protocol beyond potentials/dist_deviations.
+    _OPTIONAL_SCORER_KEYWORDS = ("act_type", "deviation_act_types")
 
-        Scorers written to the documented ``score(*, potentials=None, dist_deviations=None)``
-        signature keep working (they just cannot use per-activity weights); a ``score`` with an
-        ``act_type`` parameter or ``**kwargs`` receives the activity type. The signature is
-        inspected once per scorer object and the result cached.
+    def _scorer_keywords(self, scorer) -> frozenset:
+        """The optional keywords (``act_type``, ``deviation_act_types``) ``scorer.score`` accepts.
+
+        A keyword is passed only if ``score`` declares a parameter of that name that can be
+        passed by keyword (kind POSITIONAL_OR_KEYWORD or KEYWORD_ONLY), or if the scorer opts in
+        explicitly with a class attribute ``accepts_<keyword> = True`` (the library
+        :class:`~chainsolvers.scoring_selection.Scorer` does). A ``**kwargs``-only ``score`` is
+        treated as legacy unless it opts in: an opaque forwarding wrapper cannot vouch for its
+        delegate. A positional-only parameter does not count. The signature is inspected once
+        per scorer object and the result cached; a ``TypeError`` raised inside ``score`` is
+        never retried.
         """
-        entry = self._scorer_act_type_support.get(id(scorer))
+        entry = self._scorer_keyword_support.get(id(scorer))
         if entry is None:
             try:
                 params = inspect.signature(scorer.score).parameters
-                accepts = "act_type" in params or any(
-                    p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values()
-                )
             except (TypeError, ValueError):
-                accepts = False
-            if not accepts:
+                params = {}
+            by_keyword = (inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.KEYWORD_ONLY)
+            accepted = frozenset(
+                name for name in self._OPTIONAL_SCORER_KEYWORDS
+                if (name in params and params[name].kind in by_keyword)
+                or getattr(scorer, f"accepts_{name}", False) is True
+            )
+            if "act_type" not in accepted:
                 logger.info(
-                    "[Locations] %s.score() does not accept 'act_type': calling it without the "
-                    "activity type (per-activity weights cannot apply to this scorer).",
+                    "[Locations] %s.score() does not declare a keyword 'act_type' (nor "
+                    "accepts_act_type = True): calling it without the activity type "
+                    "(per-activity weights cannot apply to this scorer).",
+                    type(scorer).__name__,
+                )
+            if "deviation_act_types" not in accepted:
+                logger.info(
+                    "[Locations] %s.score() does not declare a keyword 'deviation_act_types' (nor "
+                    "accepts_deviation_act_types = True): it receives the summed 1-D distance "
+                    "deviation, so per-leg distance weights cannot apply to this scorer.",
                     type(scorer).__name__,
                 )
             # keep a reference to the scorer so its id() cannot be reused while cached
-            entry = self._scorer_act_type_support[id(scorer)] = (scorer, accepts)
-        if entry[1]:
-            return scorer.score(potentials=potentials, dist_deviations=dist_deviations, act_type=act_type)
-        return scorer.score(potentials=potentials, dist_deviations=dist_deviations)
+            entry = self._scorer_keyword_support[id(scorer)] = (scorer, accepted)
+        return entry[1]
+
+    def _score(self, scorer, *, potentials, deviation_columns, deviation_act_types, act_type):
+        """Score candidates with per-leg (or per-envelope) deviation columns.
+
+        ``deviation_columns`` is a list of (k,) arrays and ``deviation_act_types`` the matching
+        list of types (or tuples of types) whose ``dist_dev_weight`` each column is charged at
+        (see :meth:`Scorer.score`). A scorer that accepts ``deviation_act_types`` receives the
+        columns as a (k, m) array; any other scorer receives their sum, accumulated left to
+        right from zeros, exactly the 1-D deviation the solvers passed before per-leg columns
+        existed. ``act_type`` is passed only to a scorer that accepts it.
+        """
+        k = potentials.shape[0]
+        accepted = self._scorer_keywords(scorer)
+        kwargs: Dict[str, Any] = {"potentials": potentials}
+        if "deviation_act_types" in accepted:
+            kwargs["dist_deviations"] = (
+                np.column_stack(deviation_columns) if deviation_columns else np.zeros((k, 0), dtype=float)
+            )
+            kwargs["deviation_act_types"] = tuple(deviation_act_types)
+        else:
+            summed = np.zeros(k, dtype=float)
+            for col in deviation_columns:
+                summed += col
+            kwargs["dist_deviations"] = summed
+        if "act_type" in accepted:
+            kwargs["act_type"] = act_type
+        return scorer.score(**kwargs)
 
     def get_best_circle_intersection_locations(
             self, *,
@@ -494,12 +537,20 @@ class Locations:
             selection_strategy: str = "top_n",
             near_eps: float = 1.0,
             rng: np.random.Generator | None = None,
+            leg_act_types: Optional[Tuple[Optional[str], Optional[str]]] = None,
     ) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
         """
         Choose up to `sel_candidates` best activity locations from circle intersections or annulus fallback.
 
         Returns ids (m,), coords (m, 2), pots (m,), scores (m,)
         where m = min(sel_candidates, number_of_candidates_found).
+
+        `leg_act_types` = (type charged for start->act, type charged for act->end): the activity
+        types whose ``dist_dev_weight`` the two concrete leg deviations are charged at (README
+        "Per-activity-type weights": destination type if the solver places it, else origin type).
+        CARLA passes them from the top-level segment, so the score is leg-exact. Default
+        ``(act_type, act_type)``, which is the rule for a stand-alone two-leg problem between two
+        fixed locations. The potential term always uses ``act_type``.
         """
         if sel_candidates < 1:
             raise ValueError("sel_candidates must be >= 1")
@@ -529,18 +580,36 @@ class Locations:
         if ids is None or ids.size == 0:
             raise RuntimeError("No candidates produced by generator.")
 
-        # Distance deviations (k,)
-        ddev = (
-                h.get_distance_deviations(coords, start_coord, dist_start_to_act) +
-                h.get_distance_deviations(coords, end_coord, dist_act_to_end)
-        )
+        if leg_act_types is None:
+            leg_act_types = (act_type, act_type)
+        if len(leg_act_types) != 2:
+            raise ValueError(f"leg_act_types must hold two entries (one per leg), got {leg_act_types!r}.")
+
+        # Distance deviations, one concrete column per leg (k,) each
+        dev_start = h.get_distance_deviations(coords, start_coord, dist_start_to_act)
+        dev_end = h.get_distance_deviations(coords, end_coord, dist_act_to_end)
 
         # Scores (k,)
-        scores = self._score(scorer, potentials=pots, dist_deviations=ddev, act_type=act_type).astype(float, copy=False)
+        scores = self._score(
+            scorer, potentials=pots, deviation_columns=[dev_start, dev_end],
+            deviation_act_types=list(leg_act_types), act_type=act_type,
+        ).astype(float, copy=False)
         sel_idx = selector.select(scores, sel_candidates, selection_strategy, coords=coords, rng=rng)
 
         # Slice and return
         return ids[sel_idx], coords[sel_idx], pots[sel_idx], scores[sel_idx]
+
+    @staticmethod
+    def _side_leg_act_types(leg_act_types, distances, act_type, side: str) -> Tuple[Any, ...]:
+        """Per-leg charged types of one side; default ``act_type`` for every leg."""
+        if leg_act_types is None:
+            return (act_type,) * len(distances)
+        leg_act_types = tuple(leg_act_types)
+        if len(leg_act_types) != len(distances):
+            raise ValueError(
+                f"{side}_leg_act_types has {len(leg_act_types)} entries for {len(distances)} legs."
+            )
+        return leg_act_types
 
     def get_best_overlap_candidates(
             self,
@@ -558,6 +627,8 @@ class Locations:
             selector=None,
             rng: np.random.Generator | None = None,
             # selector.select(scores:(k,), num_candidates:int, strategy:str, coords:(k,2), rng) -> idx:(n,)
+            start_leg_act_types: Optional[Sequence[Optional[str]]] = None,  # (p,)
+            end_leg_act_types: Optional[Sequence[Optional[str]]] = None,  # (q,)
     ) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
         """
         Overlapping rings → candidates → score → select.
@@ -581,6 +652,22 @@ class Locations:
         Both arrays are scored with the injected `scorer`; selection uses the temp
         scores (richer local signal) while the returned scores come from the
         permanent deviations (additive across levels).
+
+        Per-activity distance weights (``start_leg_act_types`` / ``end_leg_act_types``: for every
+        leg of the start / end side, the activity type its deviation is charged at, by the leg
+        rule of README "Per-activity-type weights"; CARLA derives them from the top-level
+        segment):
+
+        - permanent (returned) scores are **leg-exact**: a single-leg side's concrete deviation is
+          charged at that leg's type, so summed over the recursion every leg is charged once at
+          its own weight, whatever the anchor strategy;
+        - temp (selection) scores are a **heuristic**: a side's envelope deviation is charged at
+          the smallest weight among that side's legs (for a single-leg side, exactly that leg's
+          weight). It is a lower bound of what the side's legs will be charged once placed, not
+          the final leg deviation.
+
+        Default for both: ``act_type`` for every leg (the behaviour before per-leg attribution).
+        The potential term always uses ``act_type``.
         """
 
         # Envelope radii: (max, min) for each side (API expects outer, inner)
@@ -602,29 +689,41 @@ class Locations:
         if k == 0:
             raise RuntimeError("No overlapping-rings candidates found.")
 
-        # Deviations
+        start_types = self._side_leg_act_types(start_leg_act_types, distances_start_to_act, act_type, "start")
+        end_types = self._side_leg_act_types(end_leg_act_types, distances_act_to_end, act_type, "end")
+
+        # Deviations, as typed columns (see _score)
         # Temp: Any deviation, even abstract deviation, at this level - for selection heuristics, then thrown away.
         # Permanent: only the lowest-level side(s) to avoid double counting (!!) when scores are added up by caller
-        permanent_deviations = np.zeros(k, dtype=float)
-        temp_deviations = np.zeros(k, dtype=float)
+        permanent_columns: List[np.ndarray] = []
+        permanent_types: List[Any] = []
+        temp_columns = [
+            h.get_abstract_distance_deviations(cand_coords, start_coord, r1_min, r1_max),
+            h.get_abstract_distance_deviations(cand_coords, end_coord, r2_min, r2_max),
+        ]
+        # an envelope spans several legs: heuristic, charged at the smallest of their weights
+        temp_types = [
+            start_types[0] if len(start_types) == 1 else tuple(start_types),
+            end_types[0] if len(end_types) == 1 else tuple(end_types),
+        ]
         if iterations > 0:
             if len(distances_start_to_act) == 1:
-                permanent_deviations += h.get_distance_deviations(cand_coords, start_coord, distances_start_to_act[0])
+                permanent_columns.append(
+                    h.get_distance_deviations(cand_coords, start_coord, distances_start_to_act[0]))
+                permanent_types.append(start_types[0])
             if len(distances_act_to_end) == 1:
-                permanent_deviations += h.get_distance_deviations(cand_coords, end_coord, distances_act_to_end[0])
-
-            temp_deviations += h.get_abstract_distance_deviations(cand_coords, start_coord, r1_min, r1_max)
-            temp_deviations += h.get_abstract_distance_deviations(cand_coords, end_coord, r2_min, r2_max)
-
+                permanent_columns.append(
+                    h.get_distance_deviations(cand_coords, end_coord, distances_act_to_end[0]))
+                permanent_types.append(end_types[0])
         else:
             # Sanity check
-            temp_deviations += h.get_abstract_distance_deviations(cand_coords, start_coord, r1_min, r1_max)
-            temp_deviations += h.get_abstract_distance_deviations(cand_coords, end_coord, r2_min, r2_max)
-            if np.any(temp_deviations > 0.01):
+            if np.any(temp_columns[0] + temp_columns[1] > 0.01):
                 raise ValueError("Total deviations should be zero in no-iteration case.")
 
-        temp_scores = self._score(scorer, potentials=cand_pots, dist_deviations=temp_deviations, act_type=act_type)
-        scores = self._score(scorer, potentials=cand_pots, dist_deviations=permanent_deviations, act_type=act_type)
+        temp_scores = self._score(scorer, potentials=cand_pots, deviation_columns=temp_columns,
+                                  deviation_act_types=temp_types, act_type=act_type)
+        scores = self._score(scorer, potentials=cand_pots, deviation_columns=permanent_columns,
+                             deviation_act_types=permanent_types, act_type=act_type)
 
         sel_idx = selector.select(
             scores=temp_scores, # use temp scores for heuristics

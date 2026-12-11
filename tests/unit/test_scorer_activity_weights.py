@@ -1,8 +1,10 @@
-from types import MappingProxyType
+import copy
+import pickle
 
 import numpy as np
 import pandas as pd
 import pytest
+from frozendict import frozendict
 
 from chainsolvers import Scorer, Selector, run
 from chainsolvers.locations import Locations
@@ -174,7 +176,8 @@ def test_activity_weights_are_read_only_copy():
         sc.activity_weights["shop"]["pot_weight"] = -1.0
     with pytest.raises(TypeError):
         del sc.activity_weights["shop"]
-    assert isinstance(sc.activity_weights, MappingProxyType)
+    assert isinstance(sc.activity_weights, frozendict)
+    assert isinstance(sc.activity_weights["shop"], frozendict)
     assert Scorer().activity_weights == {}
 
 
@@ -382,13 +385,189 @@ def test_legacy_signature_scorer_still_works(solver):
     assert list(rdf_legacy.to_act_identifier) == list(rdf_ref.to_act_identifier)
 
 
-def test_var_keyword_scorer_receives_act_type():
+def test_var_keyword_only_scorer_is_treated_as_legacy():
+    # **kwargs alone is no declaration: an opaque wrapper may forward to a delegate that does not
+    # accept act_type, so it is called with the legacy keywords only.
     df = pd.DataFrame(_chain("p", MIXED_TYPES, MIXED_DISTANCES))
     sc = _KwargsScorer()
     ctx = run.setup(locations_tuple=_typed_grid(POT_OF_TYPE), solver="carla", scorer=sc, rng_seed=7)
     _, _, valid = run.solve(ctx=ctx, plans_df=df)
-    assert valid and sc.act_types and None not in sc.act_types
-    assert set(sc.act_types) == set(POT_OF_TYPE)
+    assert valid and sc.act_types and set(sc.act_types) == {None}
+
+
+class _ForwardingWrapper:
+    """Opaque **kwargs wrapper around a scorer with the old documented signature."""
+
+    def __init__(self, delegate):
+        self.delegate = delegate
+
+    def score(self, **kwargs):
+        return self.delegate.score(**kwargs)
+
+
+@pytest.mark.parametrize("solver", ["carla", "carla_sample"])
+def test_forwarding_kwargs_wrapper_around_legacy_scorer_still_works(solver):
+    df = pd.DataFrame(_chain("p", MIXED_TYPES, MIXED_DISTANCES))
+    legacy = _LegacyScorer()
+    ctx = run.setup(locations_tuple=_typed_grid(POT_OF_TYPE), solver=solver,
+                    scorer=_ForwardingWrapper(legacy), rng_seed=7)
+    rdf, _, valid = run.solve(ctx=ctx, plans_df=df)   # no TypeError from the delegate
+    assert valid and legacy.n_calls >= 4
+
+
+class _PositionalOnlyActTypeScorer:
+    """act_type exists but is positional-only: it cannot be passed as a keyword."""
+
+    def __init__(self):
+        self.inner = Scorer("combined", pot_weight=1.0, dist_dev_weight=1.0)
+        self.act_types = []
+
+    def score(self, act_type=None, /, *, potentials=None, dist_deviations=None):
+        self.act_types.append(act_type)
+        return self.inner.score(potentials=potentials, dist_deviations=dist_deviations)
+
+
+def test_positional_only_act_type_scorer_is_called_without_act_type():
+    df = pd.DataFrame(_chain("p", MIXED_TYPES, MIXED_DISTANCES))
+    sc = _PositionalOnlyActTypeScorer()
+    ctx = run.setup(locations_tuple=_typed_grid(POT_OF_TYPE), solver="carla", scorer=sc, rng_seed=7)
+    _, _, valid = run.solve(ctx=ctx, plans_df=df)
+    assert valid and sc.act_types and set(sc.act_types) == {None}
+
+
+class _OptedInWrapper:
+    """**kwargs wrapper that declares it forwards the activity-aware keywords."""
+
+    accepts_act_type = True
+    accepts_deviation_act_types = True
+
+    def __init__(self, delegate):
+        self.delegate = delegate
+        self.seen = []
+
+    def score(self, **kwargs):
+        self.seen.append((kwargs.get("act_type"), kwargs.get("deviation_act_types")))
+        return self.delegate.score(**kwargs)
+
+
+@pytest.mark.parametrize("solver", ["carla", "carla_sample"])
+def test_opted_in_wrapper_receives_activity_keywords_and_matches_its_delegate(solver):
+    df = pd.DataFrame(_chain("p", MIXED_TYPES, MIXED_DISTANCES))
+    weights = {"shop": {"pot_weight": 0.5, "dist_dev_weight": 3.0},
+               "leisure": {"pot_weight": 2.0, "dist_dev_weight": 0.2}}
+
+    def run_with(scorer):
+        ctx = run.setup(locations_tuple=_typed_grid(POT_OF_TYPE), solver=solver, scorer=scorer, rng_seed=7)
+        rdf, _, valid = run.solve(ctx=ctx, plans_df=df)
+        assert valid
+        return list(rdf.to_act_identifier)
+
+    wrapper = _OptedInWrapper(Scorer("combined", activity_weights=weights))
+    assert run_with(wrapper) == run_with(Scorer("combined", activity_weights=weights))
+    assert wrapper.seen and all(t is not None and d is not None for t, d in wrapper.seen)
+    assert {t for t, _ in wrapper.seen} == set(POT_OF_TYPE)
+
+
+def test_library_scorer_declares_the_activity_keywords():
+    assert Scorer.accepts_act_type is True
+    assert Scorer.accepts_deviation_act_types is True
+
+
+class _RaisesTypeErrorScorer:
+    def __init__(self):
+        self.n_calls = 0
+
+    def score(self, *, potentials=None, dist_deviations=None, act_type=None):
+        self.n_calls += 1
+        raise TypeError("a real defect inside the scorer")
+
+
+def test_type_error_inside_scorer_is_not_retried():
+    sc = _RaisesTypeErrorScorer()
+    ctx = run.setup(locations_tuple=_typed_grid(POT_OF_TYPE), solver="carla", scorer=sc, rng_seed=7)
+    with pytest.raises(TypeError, match="real defect"):
+        run.solve(ctx=ctx, plans_df=pd.DataFrame(_chain("p", MIXED_TYPES, MIXED_DISTANCES)))
+    assert sc.n_calls == 1
+
+
+# ----------------------------------------------------------------------------------------------
+# pickle / deepcopy (finding: MappingProxyType was neither)
+# ----------------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("activity_weights", [None, {}, {"shop": {"pot_weight": 0.5, "dist_dev_weight": 4.0},
+                                                         "work": {"pot_weight": 2.0, "dist_dev_weight": 0.0}}],
+                         ids=["default", "empty", "overrides"])
+@pytest.mark.parametrize("roundtrip", [lambda s: pickle.loads(pickle.dumps(s)), copy.deepcopy, copy.copy],
+                         ids=["pickle", "deepcopy", "copy"])
+def test_scorer_pickle_and_deepcopy_roundtrip(activity_weights, roundtrip):
+    sc = Scorer("combined", pot_weight=1.3, dist_dev_weight=0.7, attr_transform="log1p",
+                activity_weights=activity_weights)
+    back = roundtrip(sc)
+    assert back.activity_weights == sc.activity_weights
+    assert isinstance(back.activity_weights, frozendict)
+    assert all(isinstance(e, frozendict) for e in back.activity_weights.values())
+    for t in (None, "shop", "work", "leisure"):
+        assert back.score(potentials=POTS, dist_deviations=DDEV, act_type=t).tobytes() == \
+            sc.score(potentials=POTS, dist_deviations=DDEV, act_type=t).tobytes()
+    with pytest.raises(TypeError):
+        back.activity_weights["x"] = {"pot_weight": 1.0, "dist_dev_weight": 1.0}
+
+
+# ----------------------------------------------------------------------------------------------
+# leg-attributed deviations: Scorer.score(dist_deviations=(k, m), deviation_act_types=(m,))
+# ----------------------------------------------------------------------------------------------
+
+_LEG_W = {"shop": {"pot_weight": 0.5, "dist_dev_weight": 4.0},
+          "leisure": {"pot_weight": 2.0, "dist_dev_weight": 0.25}}
+DCOLS = np.column_stack([DDEV, DDEV[::-1] * 1.5])
+
+
+def test_deviation_columns_are_charged_per_type():
+    sc = Scorer("combined", pot_weight=1.0, dist_dev_weight=1.0, activity_weights=_LEG_W)
+    got = sc.score(potentials=POTS, dist_deviations=DCOLS, act_type="shop",
+                   deviation_act_types=("shop", "leisure"))
+    np.testing.assert_allclose(got, 0.5 * POTS - (4.0 * DCOLS[:, 0] + 0.25 * DCOLS[:, 1]), rtol=1e-15)
+    # a type without an entry, and None, use the global weight
+    got = sc.score(potentials=POTS, dist_deviations=DCOLS, act_type="leisure",
+                   deviation_act_types=("work", None))
+    np.testing.assert_allclose(got, 2.0 * POTS - (DCOLS[:, 0] + DCOLS[:, 1]), rtol=1e-15)
+    # a tuple of types (an envelope shared by several legs) is charged at their smallest weight
+    got = sc.score(potentials=POTS, dist_deviations=DCOLS, act_type="shop",
+                   deviation_act_types=(("shop", "leisure"), "shop"))
+    np.testing.assert_allclose(got, 0.5 * POTS - (0.25 * DCOLS[:, 0] + 4.0 * DCOLS[:, 1]), rtol=1e-15)
+    # no column: no deviation term
+    got = sc.score(potentials=POTS, dist_deviations=np.zeros((len(POTS), 0)), act_type="shop",
+                   deviation_act_types=())
+    np.testing.assert_array_equal(got, 0.5 * POTS)
+    geo = Scorer("geometric", activity_weights=_LEG_W)
+    np.testing.assert_allclose(
+        geo.score(dist_deviations=DCOLS, act_type="shop", deviation_act_types=("shop", "leisure")),
+        -(4.0 * DCOLS[:, 0] + 0.25 * DCOLS[:, 1]), rtol=1e-15)
+
+
+@pytest.mark.parametrize("mode", ALL_MODES)
+@pytest.mark.parametrize("transform", ALL_TRANSFORMS)
+def test_equal_column_weights_are_bitwise_the_single_weight_formula(mode, transform):
+    # no overrides (or columns that all resolve to one weight): sum first, then weight, exactly
+    # the pinned base formula applied to the summed deviation
+    expected = _PinnedBaseScorer(mode, 1.7, 0.3, transform).score(
+        potentials=POTS, dist_deviations=np.zeros(len(POTS)) + DCOLS[:, 0] + DCOLS[:, 1])
+    for aw in (None, {}, {"shop": {"pot_weight": 9.0, "dist_dev_weight": 9.0}}):
+        sc = Scorer(mode, pot_weight=1.7, dist_dev_weight=0.3, attr_transform=transform, activity_weights=aw)
+        got = sc.score(potentials=POTS, dist_deviations=DCOLS, act_type="leisure",
+                       deviation_act_types=("leisure", ("work", None)))
+        assert got.tobytes() == expected.tobytes(), aw
+
+
+@pytest.mark.parametrize("bad", [
+    dict(dist_deviations=DDEV, deviation_act_types=("shop",)),          # 1-D with types
+    dict(dist_deviations=DCOLS, deviation_act_types=("shop",)),         # column count mismatch
+    dict(dist_deviations=DCOLS, deviation_act_types=("shop", ())),      # empty group
+    dict(dist_deviations=DCOLS),                                         # 2-D without types
+])
+def test_malformed_deviation_columns_raise(bad):
+    with pytest.raises(ValueError):
+        Scorer("combined", activity_weights=_LEG_W).score(potentials=POTS, act_type="shop", **bad)
 
 
 def test_scorer_signature_is_inspected_once(monkeypatch):

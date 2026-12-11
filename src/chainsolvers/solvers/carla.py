@@ -7,6 +7,25 @@ from chainsolvers.locations import Locations
 from chainsolvers.types import Segment
 
 
+def leg_deviation_act_types(segment: Segment) -> Tuple[Optional[str], ...]:
+    """Per leg of a top-level segment, the activity type whose ``dist_dev_weight`` its distance
+    deviation is charged at (README "Per-activity-type weights").
+
+    A segment runs between two fixed locations (its start and its end); every activity in between
+    is placed by the solver. A leg is charged at its DESTINATION type if that activity is placed
+    (every leg but the last), else at its ORIGIN type (the last leg ends at the fixed segment end,
+    so its origin is the last placed activity). A one-leg segment connects two fixed locations:
+    ``None`` (global weight; such a leg is never scored).
+
+    The rule depends only on the segment, not on the recursion, so the final score of a placement
+    is the same under every anchor strategy.
+    """
+    n = len(segment)
+    if n < 2:
+        return (None,) * n
+    return tuple(leg.to_act_type for leg in segment[:-1]) + (segment[-2].to_act_type,)
+
+
 @dataclass(slots=True)
 class CarlaConfig:
     number_of_branches: int = 30
@@ -139,10 +158,28 @@ class Carla:
         # Freeze to SegmentedPlans: dict[str, tuple[PlacedSegment, ...]]
         return frozendict({pid: tuple(segs) for pid, segs in placed_dict.items()}) #freeze the inner lists into tuples
 
-    def solve_segment(self, segment: Segment, parent_node=None) -> Tuple[Segment, float]:
-        """Recursively solve a segment; returns (placed_segment, total_score)."""
+    def solve_segment(
+            self,
+            segment: Segment,
+            parent_node=None,
+            leg_act_types: Optional[Tuple[Optional[str], ...]] = None,
+    ) -> Tuple[Segment, float]:
+        """Recursively solve a segment; returns (placed_segment, total_score).
+
+        ``total_score`` is the leg-attributed objective of the placement: the potential term of
+        every placed activity (its own ``pot_weight``) minus every concrete leg deviation, each leg
+        charged once at the ``dist_dev_weight`` of the type from :func:`leg_deviation_act_types`.
+        ``leg_act_types`` is that per-leg attribution; it is derived from ``segment`` when the
+        segment is a top-level one (``None``) and handed down, sliced, to the sub-segments of the
+        recursion, whose end points are placed activities and not fixed locations.
+        """
 
         n = len(segment)
+        if leg_act_types is None:
+            leg_act_types = leg_deviation_act_types(segment)
+        if len(leg_act_types) != n:
+            raise ValueError(f"leg_act_types has {len(leg_act_types)} entries for {n} legs.")
+
         if n == 0:
             raise ValueError("No legs in segment.")
 
@@ -170,7 +207,8 @@ class Carla:
                 min_candidates=self.config.candidates_two_leg_case,
                 sel_candidates=1,
                 selection_strategy=self.config.selection_strategy_two_leg_case,
-                rng=self.rng
+                rng=self.rng,
+                leg_act_types=(leg_act_types[0], leg_act_types[1]),
             )
 
             if sel_ids.size == 0:
@@ -214,7 +252,9 @@ class Carla:
                 sel_candidates=self.config.number_of_branches,
                 selection_strategy=self.config.selection_strategy_complex_case,
                 max_iterations=self.config.max_iterations_complex_case,
-                rng=self.rng
+                rng=self.rng,
+                start_leg_act_types=leg_act_types[:anchor_idx + 1],
+                end_leg_act_types=leg_act_types[anchor_idx + 1:],
             )
             if sel_ids.size == 0:
                 raise RuntimeError("No valid candidates selected in recursive case.")
@@ -241,8 +281,10 @@ class Carla:
                 subsegment2 = (updated_leg2, *segment[anchor_idx + 2:])
 
                 # recurse
-                located_seg1, score1 = self.solve_segment(subsegment1, child_node)
-                located_seg2, score2 = self.solve_segment(subsegment2, child_node)
+                located_seg1, score1 = self.solve_segment(
+                    subsegment1, child_node, leg_act_types[:anchor_idx + 1])
+                located_seg2, score2 = self.solve_segment(
+                    subsegment2, child_node, leg_act_types[anchor_idx + 1:])
                 if located_seg1 is None or located_seg2 is None:
                     raise RuntimeError("Reached impossible state (None subsegment).")
 
@@ -285,8 +327,11 @@ class CarlaSample(Carla):
     * **Clean only for short segments.** For n>=3, the selector samples on ``temp_scores``
       (an abstract band-deviation *heuristic*; the real leg-distance deviation is deferred to
       the leaves to avoid double-counting), so internal anchors are drawn from the heuristic
-      law, not ``exp(combined score)``. Single-intermediate / 2-leg segments sample on the
-      actual combined score and are clean.
+      law, not ``exp(combined score)``. With per-activity weights that heuristic charges a
+      multi-leg side's envelope deviation at the smallest ``dist_dev_weight`` of its legs
+      (``Locations.get_best_overlap_candidates``). Single-intermediate / 2-leg steps sample on
+      the actual leg-attributed score (each of the two legs at its own leg weight) and are
+      clean.
     """
 
     def __init__(self, *args: Any, **params: Any):
