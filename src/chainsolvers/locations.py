@@ -8,6 +8,7 @@ import math
 import logging
 
 from . import helpers as h
+from .scoring_selection import sum_deviation_columns
 
 logger = logging.getLogger(__name__)
 
@@ -535,7 +536,7 @@ class Locations:
         list of types (or tuples of types) whose ``dist_dev_weight`` each column is charged at
         (see :meth:`Scorer.score`). A scorer that accepts ``deviation_act_types`` receives the
         columns as a (k, m) array; any other scorer receives their sum, accumulated left to
-        right from zeros, exactly the 1-D deviation the solvers passed before per-leg columns
+        right in the columns' own dtype, exactly the 1-D deviation the solvers passed before per-leg columns
         existed. ``act_type`` is passed only to a scorer that accepts it.
         """
         k = potentials.shape[0]
@@ -547,10 +548,7 @@ class Locations:
             )
             kwargs["deviation_act_types"] = tuple(deviation_act_types)
         else:
-            summed = np.zeros(k, dtype=float)
-            for col in deviation_columns:
-                summed += col
-            kwargs["dist_deviations"] = summed
+            kwargs["dist_deviations"] = sum_deviation_columns(list(deviation_columns), k)
         if "act_type" in accepted:
             kwargs["act_type"] = act_type
         return scorer.score(**kwargs)

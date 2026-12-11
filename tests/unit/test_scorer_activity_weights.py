@@ -746,3 +746,20 @@ def test_instance_level_opt_in_counts():
     ctx = run.setup(locations_tuple=_typed_grid(POT_OF_TYPE), solver="carla", scorer=sc, rng_seed=7)
     _, _, valid = run.solve(ctx=ctx, plans_df=df)
     assert valid and sc.seen and None not in sc.seen
+
+
+def test_float32_deviations_are_summed_in_their_own_dtype_as_before():
+    """Without overrides the two-leg sum keeps the former float32 addition (review round 3)."""
+    import numpy as np
+    from chainsolvers.scoring_selection import Scorer, sum_deviation_columns
+
+    dev_start = np.array([249.63739013671875], dtype=np.float32)
+    dev_end = np.array([945.9658203125], dtype=np.float32)
+    expected = -1.0 * np.asarray(dev_start + dev_end, dtype=float)  # the d8d8ae7 formula
+    scorer = Scorer("geometric")
+    columns = np.column_stack([dev_start, dev_end])
+    got = scorer.score(dist_deviations=columns, deviation_act_types=("shop", "leisure"), act_type="shop")
+    assert got.tobytes() == expected.tobytes()
+    legacy_sum = sum_deviation_columns([dev_start, dev_end], 1)
+    assert legacy_sum.dtype == np.float32
+    assert np.asarray(legacy_sum, dtype=float).tobytes() == np.asarray(dev_start + dev_end, dtype=float).tobytes()

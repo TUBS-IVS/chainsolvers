@@ -177,10 +177,11 @@ activity in between. The final score of a placed segment is
   never scored. Example `home -> shop -> leisure -> home`: `home->shop` at shop's weight, `shop->leisure` and
   `leisure->home` at leisure's weight.
 - Every leg is charged exactly once. The rule depends only on the segment, not on CARLA's recursion, so the
-  same placement gets the same score under every `anchor_strategy` and for any segment length. One
-  pre-existing exception, kept so scores stay bitwise unchanged: when CARLA's ring search for an internal
-  anchor finds candidates without widening the rings, the one-leg sides of that anchor are not charged
-  (their deviation is below 0.01 m there by construction).
+  same placement gets the same score under every `anchor_strategy` and for any segment length (equal
+  mathematically, up to floating-point rounding). One pre-existing exception, only without
+  `activity_weights` (None or `{}`), kept so those scores stay bitwise unchanged: when CARLA's ring search for
+  an internal anchor finds candidates without widening the rings, the one-leg sides of that anchor are not
+  charged (their deviation is below 0.01 m there by construction). With `activity_weights` they are charged.
 
 **What is leg-exact and what is a heuristic.**
 

@@ -24,6 +24,17 @@ class ScoreMode(str, Enum):
     COMBINED = "combined"     # weighted blend of both
 
 
+def sum_deviation_columns(columns, k):
+    """Sum deviation columns left to right in their own dtype, as the solvers did before per-leg
+    columns existed (``dev_start + dev_end``); no columns give float zeros of length ``k``."""
+    if not columns:
+        return np.zeros(k, dtype=float)
+    total = columns[0]
+    for col in columns[1:]:
+        total = total + col
+    return total
+
+
 class Scorer:
     """
     Turn candidate attributes into a 1-D score array where **higher is better**.
@@ -197,18 +208,21 @@ class Scorer:
                 raise ValueError("2-D dist_deviations need deviation_act_types (one entry per column).")
             return dist_dev_weight, d
         types = tuple(deviation_act_types)
-        cols = np.asarray(dist_deviations, dtype=float)
-        if cols.ndim != 2 or cols.shape[1] != len(types):
+        native = np.asarray(dist_deviations)
+        if native.ndim != 2 or native.shape[1] != len(types):
             raise ValueError(
                 f"With deviation_act_types (length {len(types)}) dist_deviations must be 2-D "
-                f"(k, {len(types)}), got shape {cols.shape}."
+                f"(k, {len(types)}), got shape {native.shape}."
             )
         weights = [self._deviation_weight_of(t) for t in types]
-        d = np.zeros(cols.shape[0], dtype=float)
         if all(w == weights[0] for w in weights):
-            for j in range(len(types)):
-                d = d + cols[:, j]
+            # sum in the columns' own dtype, left to right, then cast: bitwise the former
+            # ``dev_start + dev_end`` also for float32 inputs
+            d = np.asarray(sum_deviation_columns([native[:, j] for j in range(len(types))], native.shape[0]),
+                           dtype=float)
             return (weights[0] if weights else dist_dev_weight), d
+        cols = native.astype(float)
+        d = np.zeros(cols.shape[0], dtype=float)
         for j, w in enumerate(weights):
             d = d + w * cols[:, j]
         return 1.0, d
