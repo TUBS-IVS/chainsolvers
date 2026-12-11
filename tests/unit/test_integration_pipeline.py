@@ -1,3 +1,4 @@
+import collections.abc
 import numpy as np
 import pandas as pd
 import pytest
@@ -89,7 +90,8 @@ def test_end_to_end_single_leg_with_enrichment():
     assert row.to_act_potential == pytest.approx(1.0)
 
     # When solver returns plans (frozendict) internally, ensure it was converted
-    assert isinstance(result_plans, (dict, type(None)))  # frozendict or None
+    # frozendict >= 2.4 (C extension) is a Mapping but no dict subclass, so test the mapping protocol
+    assert result_plans is None or isinstance(result_plans, collections.abc.Mapping)
 
 
 def test_setup_with_unknown_solver_raises():
