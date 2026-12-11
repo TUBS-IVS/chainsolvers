@@ -187,6 +187,18 @@ def setup(
     scor = scorer or Scorer()
     selr = selector or Selector()
 
+    # Per-activity weights keyed by a type that has no locations would never apply (a typo, or a
+    # type that is only ever a known end point): refuse instead of silently ignoring them.
+    activity_weights = getattr(scor, "activity_weights", None)
+    if activity_weights:
+        known_types = sorted(str(t) for t in coordinates)
+        unknown = sorted(str(t) for t in activity_weights if t not in coordinates)
+        if unknown:
+            raise ValueError(
+                f"Scorer.activity_weights has keys that are not location types: {unknown}. "
+                f"Known location types: {known_types}."
+            )
+
     # --- Solver
     solver_obj = _instantiate_solver(
         solver_name=solver,

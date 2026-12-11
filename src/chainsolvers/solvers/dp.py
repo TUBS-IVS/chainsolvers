@@ -366,6 +366,16 @@ class Dp:
         stats: Optional[Any] = None,
         **params: Any,
     ):
+        # The DP objective takes one global (alpha, beta) pair; refuse per-activity weights loudly
+        # instead of silently ignoring them (this is the earliest point that sees solver + scorer,
+        # reached from run.setup for every DP/MILP solver including DpSample).
+        if getattr(scorer, "activity_weights", None):
+            raise ValueError(
+                f"{type(self).__name__}: per-activity weights (Scorer.activity_weights, types "
+                f"{sorted(scorer.activity_weights)}) are supported only by the CARLA family "
+                f"('carla', 'carla_sample'); DP/MILP solvers use only the global pot_weight and "
+                f"dist_dev_weight. Use a CARLA solver or drop activity_weights."
+            )
         self.locations = locations
         self.scorer = scorer
         self.selector = selector

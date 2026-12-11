@@ -81,7 +81,7 @@ ctx = cs.setup(
     #     "number_of_branches": 50,
     #     "candidates_complex_case": 100,
     #     "candidates_two_leg_case": 40,
-    #     "anchor_strategy": "lower_middle",
+    #     "anchor_strategy": "lower_middle",  # or "upper_middle", "start", "end" (first / last placed activity)
     #     "selection_strategy_complex_case": "top_n_spatial_downsample",
     #     "selection_strategy_two_leg_case": "top_n",
     #     "max_iterations_complex_case": 100,
@@ -151,7 +151,84 @@ cs.setup(..., scorer=cs.Scorer(mode="combined", pot_weight=1.0, dist_dev_weight=
 > your potentials). Scores are intentionally left un-normalised because the solver sums per-segment scores
 > as it recurses; normalising would make them non-additive across the chain.
 
+### Per-activity-type weights
+
+With `activity_weights` the global `pot_weight` / `dist_dev_weight` pair can be overridden per activity type:
+
+```python
+cs.setup(..., solver="carla", scorer=cs.Scorer(
+    mode="combined", pot_weight=1.0, dist_dev_weight=1.0,
+    activity_weights={"shopping": {"pot_weight": 0.5, "dist_dev_weight": 4.0}},
+))
+```
+
+**Objective.** A segment runs between two fixed locations (e.g. home and work); the solver places every
+activity in between. The final score of a placed segment is
+
+```
+  sum over placed activities a :  pot_weight(type of a) * attr(potential of a)
+- sum over legs l              :  dist_dev_weight(charged type of l) * | straight-line length of l - distance of l |
+```
+
+- `pot_weight` belongs to the **activity**: each placed activity uses its own type's weight.
+- `dist_dev_weight` belongs to the **leg**: a leg is charged at the weight of its **destination** type if the
+  solver places that activity, else (the leg ends at the fixed end of the segment) at the weight of its
+  **origin** type. A leg between two fixed locations has no free activity, keeps the global weight and is
+  never scored. Example `home -> shop -> leisure -> home`: `home->shop` at shop's weight, `shop->leisure` and
+  `leisure->home` at leisure's weight.
+- Every leg is charged exactly once. The rule depends only on the segment, not on CARLA's recursion, so the
+  same placement gets the same score under every `anchor_strategy` and for any segment length (equal
+  mathematically, up to floating-point rounding). One pre-existing exception, only without
+  `activity_weights` (None or `{}`), kept so those scores stay bitwise unchanged: when CARLA's ring search for
+  an internal anchor finds candidates without widening the rings, the one-leg sides of that anchor are not
+  charged (their deviation is below 0.01 m there by construction). With `activity_weights` they are charged.
+
+**What is leg-exact and what is a heuristic.**
+
+- Leg-exact: the score CARLA keeps and sums for a placement (and returns from `solve_segment`), and the
+  score of every two-leg step (each of its two legs at its own leg weight), which is what `carla_sample`
+  samples from for the last activity placed in a sub-segment.
+- Heuristic: for segments of 3+ legs CARLA first picks an internal anchor before its neighbours are placed.
+  It ranks (`carla`) or samples (`carla_sample`) anchor candidates by how far they lie outside the
+  reachable distance band of each side; that band deviation spans several legs whose split is not known
+  yet, so it is charged at the **smallest** `dist_dev_weight` among that side's legs (a lower bound of
+  what those legs will be charged; a one-leg side is exact). This only steers candidate selection; the
+  kept score is recomputed leg-exactly.
+- Without `activity_weights` (`None` or `{}`) all weights are equal and the scores are bitwise the ones of
+  the single-weight formula: placements and scores are unchanged.
+
+**Rules for the mapping.**
+
+- Every entry must hold **both** `pot_weight` and `dist_dev_weight` (finite numbers >= 0; no bool or string values).
+  Keys are activity type names (non-empty strings, no surrounding whitespace). The scorer keeps a read-only
+  copy (nested `frozendict`), so it can be pickled (e.g. sent to worker processes) and deep-copied.
+- `setup` raises if a key is not one of your location types (a typo would otherwise never apply).
+- Types without an entry use the global pair.
+- Only the CARLA family (`carla`, `carla_sample`) applies the overrides. The DP/MILP solvers (`dp_*`, `milp`)
+  raise a `ValueError` at setup if the scorer has non-empty `activity_weights`.
+
+### Custom scorers and selectors
+
 You can also pass any object exposing a compatible `score(*, potentials=None, dist_deviations=None)` method,
-and likewise a custom `selector`. `cs.Scorer`, `cs.Selector`, and `cs.ScoreMode` are exported from the package.
+and likewise a custom `selector`. Two optional keywords carry the per-activity information:
+
+- `act_type` — the type of the activity being placed;
+- `deviation_act_types` — with it, `dist_deviations` is a `(k, m)` array with one column per leg (or per
+  envelope) deviation, and `deviation_act_types[j]` is the type column `j` is charged at (a tuple of types
+  means "the smallest weight among these types"). Without it, the scorer receives the summed 1-D deviation.
+
+An explicit parameter list wins. The solver passes a keyword if your `score` names it as a parameter that
+can be passed by keyword (positional-or-keyword or keyword-only), and does not pass it if `score` names it
+only positionally or does not name it at all. Only a `score(**kwargs)` that does not name the keyword is asked
+for an explicit opt-in, `accepts_act_type = True` / `accepts_deviation_act_types = True`, declared on the class
+that defines that `score` (or set on the instance). A forwarding wrapper cannot vouch for its delegate, so
+without its own declaration it is called with the legacy keywords. Inherited flags do not count: a subclass of
+`cs.Scorer` that overrides `score`, with the old `score(*, potentials, dist_deviations)` signature or with a
+`score(**kwargs)` that does not declare the flags itself, is called the old way. `cs.Scorer` itself names both
+keywords in its signature. The signature is inspected once per scorer; a `TypeError` raised inside `score` is never
+retried. Existing scorers keep working unchanged; they just cannot use per-activity weights. This is logged
+once per scorer, at INFO, or at WARNING if the scorer has non-empty `activity_weights`: such a scorer gets the
+summed deviation charged at the placed activity's type, which is the recursion-dependent objective.
+`cs.Scorer`, `cs.Selector`, and `cs.ScoreMode` are exported from the package.
 
 

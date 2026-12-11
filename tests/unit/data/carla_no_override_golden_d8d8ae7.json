@@ -1,0 +1,1622 @@
+{
+ "carla|lower_middle|default": {
+  "ids": [
+   "shop_63",
+   "None",
+   "shop_79",
+   "leisure_3",
+   "None",
+   "leisure_14",
+   "errand_4",
+   "shop_79",
+   "None",
+   "work_45",
+   "shop_1",
+   "leisure_55",
+   "errand_9",
+   "None"
+  ],
+  "segments": {
+   "p2": [
+    [
+     "shop_63",
+     "None"
+    ],
+    "-0x1.73c48b4046c1bp+7"
+   ],
+   "p3": [
+    [
+     "shop_79",
+     "leisure_3",
+     "None"
+    ],
+    "-0x1.093d909b4bca4p+8"
+   ],
+   "p4": [
+    [
+     "leisure_14",
+     "errand_4",
+     "shop_79",
+     "None"
+    ],
+    "-0x1.6ae80deb74d96p+7"
+   ],
+   "p5": [
+    [
+     "work_45",
+     "shop_1",
+     "leisure_55",
+     "errand_9",
+     "None"
+    ],
+    "-0x1.3a306a7dd2e92p+8"
+   ]
+  }
+ },
+ "carla|lower_middle|weighted_log1p": {
+  "ids": [
+   "shop_63",
+   "None",
+   "shop_79",
+   "leisure_3",
+   "None",
+   "leisure_14",
+   "errand_4",
+   "shop_79",
+   "None",
+   "work_45",
+   "shop_1",
+   "leisure_55",
+   "errand_9",
+   "None"
+  ],
+  "segments": {
+   "p2": [
+    [
+     "shop_63",
+     "None"
+    ],
+    "-0x1.d0caaefa6f688p+5"
+   ],
+   "p3": [
+    [
+     "shop_79",
+     "leisure_3",
+     "None"
+    ],
+    "-0x1.43fbcad3722aep+6"
+   ],
+   "p4": [
+    [
+     "leisure_14",
+     "errand_4",
+     "shop_79",
+     "None"
+    ],
+    "-0x1.eb086fcbbbd84p+5"
+   ],
+   "p5": [
+    [
+     "work_45",
+     "shop_1",
+     "leisure_55",
+     "errand_9",
+     "None"
+    ],
+    "-0x1.8e4f2ee6fa05bp+6"
+   ]
+  }
+ },
+ "carla|lower_middle|pot_heavy": {
+  "ids": [
+   "shop_10",
+   "None",
+   "shop_55",
+   "leisure_14",
+   "None",
+   "leisure_14",
+   "errand_4",
+   "shop_55",
+   "None",
+   "work_59",
+   "shop_40",
+   "leisure_14",
+   "errand_4",
+   "None"
+  ],
+  "segments": {
+   "p2": [
+    [
+     "shop_10",
+     "None"
+    ],
+    "0x1.ec3f54c6a104cp+8"
+   ],
+   "p3": [
+    [
+     "shop_55",
+     "leisure_14",
+     "None"
+    ],
+    "0x1.3ebe3eaa55ec2p+10"
+   ],
+   "p4": [
+    [
+     "leisure_14",
+     "errand_4",
+     "shop_55",
+     "None"
+    ],
+    "0x1.04a94def7c5f6p+11"
+   ],
+   "p5": [
+    [
+     "work_59",
+     "shop_40",
+     "leisure_14",
+     "errand_4",
+     "None"
+    ],
+    "0x1.466c57142fbafp+11"
+   ]
+  }
+ },
+ "carla|lower_middle|geometric": {
+  "ids": [
+   "shop_74",
+   "None",
+   "shop_79",
+   "leisure_3",
+   "None",
+   "leisure_14",
+   "errand_4",
+   "shop_79",
+   "None",
+   "work_45",
+   "shop_25",
+   "leisure_17",
+   "errand_39",
+   "None"
+  ],
+  "segments": {
+   "p2": [
+    [
+     "shop_74",
+     "None"
+    ],
+    "-0x1.9000000000000p+8"
+   ],
+   "p3": [
+    [
+     "shop_79",
+     "leisure_3",
+     "None"
+    ],
+    "-0x1.1781579c1f82cp+9"
+   ],
+   "p4": [
+    [
+     "leisure_14",
+     "errand_4",
+     "shop_79",
+     "None"
+    ],
+    "-0x1.bcb855a28e31cp+8"
+   ],
+   "p5": [
+    [
+     "work_45",
+     "shop_25",
+     "leisure_17",
+     "errand_39",
+     "None"
+    ],
+    "-0x1.70f69e7abb59ep+9"
+   ]
+  }
+ },
+ "carla|lower_middle|legacy_custom": {
+  "ids": [
+   "shop_63",
+   "None",
+   "shop_79",
+   "leisure_3",
+   "None",
+   "leisure_14",
+   "errand_4",
+   "shop_79",
+   "None",
+   "work_59",
+   "shop_40",
+   "leisure_17",
+   "errand_39",
+   "None"
+  ],
+  "segments": {
+   "p2": [
+    [
+     "shop_63",
+     "None"
+    ],
+    "-0x1.90f31f80c61e4p+5"
+   ],
+   "p3": [
+    [
+     "shop_79",
+     "leisure_3",
+     "None"
+    ],
+    "-0x1.277708b90831ep+6"
+   ],
+   "p4": [
+    [
+     "leisure_14",
+     "errand_4",
+     "shop_79",
+     "None"
+    ],
+    "-0x1.3096045bfd443p+5"
+   ],
+   "p5": [
+    [
+     "work_59",
+     "shop_40",
+     "leisure_17",
+     "errand_39",
+     "None"
+    ],
+    "-0x1.3505758430b6ap+6"
+   ]
+  }
+ },
+ "carla|upper_middle|default": {
+  "ids": [
+   "shop_63",
+   "None",
+   "shop_79",
+   "leisure_3",
+   "None",
+   "leisure_14",
+   "errand_4",
+   "shop_79",
+   "None",
+   "work_45",
+   "shop_1",
+   "leisure_55",
+   "errand_9",
+   "None"
+  ],
+  "segments": {
+   "p2": [
+    [
+     "shop_63",
+     "None"
+    ],
+    "-0x1.73c48b4046c1bp+7"
+   ],
+   "p3": [
+    [
+     "shop_79",
+     "leisure_3",
+     "None"
+    ],
+    "-0x1.093d909b4bca4p+8"
+   ],
+   "p4": [
+    [
+     "leisure_14",
+     "errand_4",
+     "shop_79",
+     "None"
+    ],
+    "-0x1.6ae80deb74d95p+7"
+   ],
+   "p5": [
+    [
+     "work_45",
+     "shop_1",
+     "leisure_55",
+     "errand_9",
+     "None"
+    ],
+    "-0x1.3a306a7dd2e92p+8"
+   ]
+  }
+ },
+ "carla|upper_middle|weighted_log1p": {
+  "ids": [
+   "shop_63",
+   "None",
+   "shop_79",
+   "leisure_3",
+   "None",
+   "leisure_14",
+   "errand_4",
+   "shop_79",
+   "None",
+   "work_45",
+   "shop_1",
+   "leisure_55",
+   "errand_9",
+   "None"
+  ],
+  "segments": {
+   "p2": [
+    [
+     "shop_63",
+     "None"
+    ],
+    "-0x1.d0caaefa6f688p+5"
+   ],
+   "p3": [
+    [
+     "shop_79",
+     "leisure_3",
+     "None"
+    ],
+    "-0x1.43fbcad3722adp+6"
+   ],
+   "p4": [
+    [
+     "leisure_14",
+     "errand_4",
+     "shop_79",
+     "None"
+    ],
+    "-0x1.eb086fcbbbd84p+5"
+   ],
+   "p5": [
+    [
+     "work_45",
+     "shop_1",
+     "leisure_55",
+     "errand_9",
+     "None"
+    ],
+    "-0x1.8e4f2ee6fa05bp+6"
+   ]
+  }
+ },
+ "carla|upper_middle|pot_heavy": {
+  "ids": [
+   "shop_10",
+   "None",
+   "shop_55",
+   "leisure_14",
+   "None",
+   "leisure_14",
+   "errand_4",
+   "shop_55",
+   "None",
+   "work_59",
+   "shop_40",
+   "leisure_14",
+   "errand_4",
+   "None"
+  ],
+  "segments": {
+   "p2": [
+    [
+     "shop_10",
+     "None"
+    ],
+    "0x1.ec3f54c6a104cp+8"
+   ],
+   "p3": [
+    [
+     "shop_55",
+     "leisure_14",
+     "None"
+    ],
+    "0x1.3ebe3eaa55ec2p+10"
+   ],
+   "p4": [
+    [
+     "leisure_14",
+     "errand_4",
+     "shop_55",
+     "None"
+    ],
+    "0x1.04a94def7c5f6p+11"
+   ],
+   "p5": [
+    [
+     "work_59",
+     "shop_40",
+     "leisure_14",
+     "errand_4",
+     "None"
+    ],
+    "0x1.466c57142fbafp+11"
+   ]
+  }
+ },
+ "carla|upper_middle|geometric": {
+  "ids": [
+   "shop_74",
+   "None",
+   "shop_79",
+   "leisure_3",
+   "None",
+   "leisure_14",
+   "errand_4",
+   "shop_79",
+   "None",
+   "work_45",
+   "shop_1",
+   "leisure_55",
+   "errand_9",
+   "None"
+  ],
+  "segments": {
+   "p2": [
+    [
+     "shop_74",
+     "None"
+    ],
+    "-0x1.9000000000000p+8"
+   ],
+   "p3": [
+    [
+     "shop_79",
+     "leisure_3",
+     "None"
+    ],
+    "-0x1.1781579c1f82cp+9"
+   ],
+   "p4": [
+    [
+     "leisure_14",
+     "errand_4",
+     "shop_79",
+     "None"
+    ],
+    "-0x1.bcb855a28e31cp+8"
+   ],
+   "p5": [
+    [
+     "work_45",
+     "shop_1",
+     "leisure_55",
+     "errand_9",
+     "None"
+    ],
+    "-0x1.5e4ded27233e8p+9"
+   ]
+  }
+ },
+ "carla|upper_middle|legacy_custom": {
+  "ids": [
+   "shop_63",
+   "None",
+   "shop_79",
+   "leisure_3",
+   "None",
+   "leisure_14",
+   "errand_4",
+   "shop_79",
+   "None",
+   "work_59",
+   "shop_40",
+   "leisure_17",
+   "errand_39",
+   "None"
+  ],
+  "segments": {
+   "p2": [
+    [
+     "shop_63",
+     "None"
+    ],
+    "-0x1.90f31f80c61e4p+5"
+   ],
+   "p3": [
+    [
+     "shop_79",
+     "leisure_3",
+     "None"
+    ],
+    "-0x1.277708b90831ep+6"
+   ],
+   "p4": [
+    [
+     "leisure_14",
+     "errand_4",
+     "shop_79",
+     "None"
+    ],
+    "-0x1.3096045bfd443p+5"
+   ],
+   "p5": [
+    [
+     "work_59",
+     "shop_40",
+     "leisure_17",
+     "errand_39",
+     "None"
+    ],
+    "-0x1.3505758430b6ap+6"
+   ]
+  }
+ },
+ "carla|start|default": {
+  "ids": [
+   "shop_63",
+   "None",
+   "shop_57",
+   "leisure_34",
+   "None",
+   "leisure_14",
+   "errand_4",
+   "shop_79",
+   "None",
+   "work_45",
+   "shop_1",
+   "leisure_55",
+   "errand_9",
+   "None"
+  ],
+  "segments": {
+   "p2": [
+    [
+     "shop_63",
+     "None"
+    ],
+    "-0x1.73c48b4046c1bp+7"
+   ],
+   "p3": [
+    [
+     "shop_57",
+     "leisure_34",
+     "None"
+    ],
+    "-0x1.3e6524b3e8a1cp+8"
+   ],
+   "p4": [
+    [
+     "leisure_14",
+     "errand_4",
+     "shop_79",
+     "None"
+    ],
+    "-0x1.6ae80deb74d96p+7"
+   ],
+   "p5": [
+    [
+     "work_45",
+     "shop_1",
+     "leisure_55",
+     "errand_9",
+     "None"
+    ],
+    "-0x1.3a306a7dd2e91p+8"
+   ]
+  }
+ },
+ "carla|start|weighted_log1p": {
+  "ids": [
+   "shop_63",
+   "None",
+   "shop_57",
+   "leisure_34",
+   "None",
+   "leisure_14",
+   "errand_4",
+   "shop_79",
+   "None",
+   "work_45",
+   "shop_1",
+   "leisure_55",
+   "errand_9",
+   "None"
+  ],
+  "segments": {
+   "p2": [
+    [
+     "shop_63",
+     "None"
+    ],
+    "-0x1.d0caaefa6f688p+5"
+   ],
+   "p3": [
+    [
+     "shop_57",
+     "leisure_34",
+     "None"
+    ],
+    "-0x1.86393c0dae3f5p+6"
+   ],
+   "p4": [
+    [
+     "leisure_14",
+     "errand_4",
+     "shop_79",
+     "None"
+    ],
+    "-0x1.eb086fcbbbd84p+5"
+   ],
+   "p5": [
+    [
+     "work_45",
+     "shop_1",
+     "leisure_55",
+     "errand_9",
+     "None"
+    ],
+    "-0x1.8e4f2ee6fa05cp+6"
+   ]
+  }
+ },
+ "carla|start|pot_heavy": {
+  "ids": [
+   "shop_10",
+   "None",
+   "shop_55",
+   "leisure_14",
+   "None",
+   "leisure_14",
+   "errand_4",
+   "shop_55",
+   "None",
+   "work_59",
+   "shop_40",
+   "leisure_14",
+   "errand_4",
+   "None"
+  ],
+  "segments": {
+   "p2": [
+    [
+     "shop_10",
+     "None"
+    ],
+    "0x1.ec3f54c6a104cp+8"
+   ],
+   "p3": [
+    [
+     "shop_55",
+     "leisure_14",
+     "None"
+    ],
+    "0x1.3ebe3eaa55ec2p+10"
+   ],
+   "p4": [
+    [
+     "leisure_14",
+     "errand_4",
+     "shop_55",
+     "None"
+    ],
+    "0x1.04a94def7c5f6p+11"
+   ],
+   "p5": [
+    [
+     "work_59",
+     "shop_40",
+     "leisure_14",
+     "errand_4",
+     "None"
+    ],
+    "0x1.466c57142fbafp+11"
+   ]
+  }
+ },
+ "carla|start|geometric": {
+  "ids": [
+   "shop_74",
+   "None",
+   "shop_57",
+   "leisure_34",
+   "None",
+   "leisure_14",
+   "errand_4",
+   "shop_79",
+   "None",
+   "work_45",
+   "shop_1",
+   "leisure_55",
+   "errand_9",
+   "None"
+  ],
+  "segments": {
+   "p2": [
+    [
+     "shop_74",
+     "None"
+    ],
+    "-0x1.9000000000000p+8"
+   ],
+   "p3": [
+    [
+     "shop_57",
+     "leisure_34",
+     "None"
+    ],
+    "-0x1.4da14dd3e0d9ap+9"
+   ],
+   "p4": [
+    [
+     "leisure_14",
+     "errand_4",
+     "shop_79",
+     "None"
+    ],
+    "-0x1.bcb855a28e31cp+8"
+   ],
+   "p5": [
+    [
+     "work_45",
+     "shop_1",
+     "leisure_55",
+     "errand_9",
+     "None"
+    ],
+    "-0x1.5e4ded27233e8p+9"
+   ]
+  }
+ },
+ "carla|start|legacy_custom": {
+  "ids": [
+   "shop_63",
+   "None",
+   "shop_57",
+   "leisure_34",
+   "None",
+   "leisure_14",
+   "errand_4",
+   "shop_79",
+   "None",
+   "work_59",
+   "shop_40",
+   "leisure_17",
+   "errand_39",
+   "None"
+  ],
+  "segments": {
+   "p2": [
+    [
+     "shop_63",
+     "None"
+    ],
+    "-0x1.90f31f80c61e4p+5"
+   ],
+   "p3": [
+    [
+     "shop_57",
+     "leisure_34",
+     "None"
+    ],
+    "-0x1.65b2b70b239bep+6"
+   ],
+   "p4": [
+    [
+     "leisure_14",
+     "errand_4",
+     "shop_79",
+     "None"
+    ],
+    "-0x1.3096045bfd444p+5"
+   ],
+   "p5": [
+    [
+     "work_59",
+     "shop_40",
+     "leisure_17",
+     "errand_39",
+     "None"
+    ],
+    "-0x1.3505758430b6ap+6"
+   ]
+  }
+ },
+ "carla_sample|lower_middle|default": {
+  "ids": [
+   "shop_63",
+   "None",
+   "shop_57",
+   "leisure_34",
+   "None",
+   "leisure_53",
+   "errand_2",
+   "shop_57",
+   "None",
+   "work_59",
+   "shop_40",
+   "leisure_14",
+   "errand_39",
+   "None"
+  ],
+  "segments": {
+   "p2": [
+    [
+     "shop_63",
+     "None"
+    ],
+    "-0x1.73c48b4046c1bp+7"
+   ],
+   "p3": [
+    [
+     "shop_57",
+     "leisure_34",
+     "None"
+    ],
+    "-0x1.3e6524b3e8a1cp+8"
+   ],
+   "p4": [
+    [
+     "leisure_53",
+     "errand_2",
+     "shop_57",
+     "None"
+    ],
+    "-0x1.7d3d78524edffp+9"
+   ],
+   "p5": [
+    [
+     "work_35",
+     "shop_70",
+     "leisure_77",
+     "errand_9",
+     "None"
+    ],
+    "-0x1.189715444209fp+9"
+   ]
+  }
+ },
+ "carla_sample|lower_middle|weighted_log1p": {
+  "ids": [
+   "shop_63",
+   "None",
+   "shop_57",
+   "leisure_34",
+   "None",
+   "leisure_53",
+   "errand_2",
+   "shop_57",
+   "None",
+   "work_59",
+   "shop_40",
+   "leisure_14",
+   "errand_39",
+   "None"
+  ],
+  "segments": {
+   "p2": [
+    [
+     "shop_63",
+     "None"
+    ],
+    "-0x1.d0caaefa6f688p+5"
+   ],
+   "p3": [
+    [
+     "shop_57",
+     "leisure_34",
+     "None"
+    ],
+    "-0x1.86393c0dae3f5p+6"
+   ],
+   "p4": [
+    [
+     "leisure_53",
+     "errand_2",
+     "shop_57",
+     "None"
+    ],
+    "-0x1.d4a045af40f5fp+7"
+   ],
+   "p5": [
+    [
+     "work_35",
+     "shop_70",
+     "leisure_77",
+     "errand_9",
+     "None"
+    ],
+    "-0x1.5abf5ee7fbe99p+7"
+   ]
+  }
+ },
+ "carla_sample|lower_middle|pot_heavy": {
+  "ids": [
+   "shop_10",
+   "None",
+   "shop_55",
+   "leisure_14",
+   "None",
+   "leisure_22",
+   "errand_66",
+   "shop_57",
+   "None",
+   "work_59",
+   "shop_70",
+   "leisure_55",
+   "errand_4",
+   "None"
+  ],
+  "segments": {
+   "p2": [
+    [
+     "shop_10",
+     "None"
+    ],
+    "0x1.ec3f54c6a104cp+8"
+   ],
+   "p3": [
+    [
+     "shop_55",
+     "leisure_14",
+     "None"
+    ],
+    "0x1.3ebe3eaa55ec2p+10"
+   ],
+   "p4": [
+    [
+     "leisure_22",
+     "errand_66",
+     "shop_57",
+     "None"
+    ],
+    "0x1.826a32bbec53ep+10"
+   ],
+   "p5": [
+    [
+     "work_59",
+     "shop_70",
+     "leisure_55",
+     "errand_4",
+     "None"
+    ],
+    "0x1.2ca2e66bd4febp+11"
+   ]
+  }
+ },
+ "carla_sample|lower_middle|geometric": {
+  "ids": [
+   "shop_63",
+   "None",
+   "shop_57",
+   "leisure_34",
+   "None",
+   "leisure_53",
+   "errand_2",
+   "shop_57",
+   "None",
+   "work_59",
+   "shop_40",
+   "leisure_14",
+   "errand_39",
+   "None"
+  ],
+  "segments": {
+   "p2": [
+    [
+     "shop_63",
+     "None"
+    ],
+    "-0x1.9000000000000p+8"
+   ],
+   "p3": [
+    [
+     "shop_57",
+     "leisure_34",
+     "None"
+    ],
+    "-0x1.4da14dd3e0d9ap+9"
+   ],
+   "p4": [
+    [
+     "leisure_53",
+     "errand_2",
+     "shop_57",
+     "None"
+    ],
+    "-0x1.8e4842abab558p+10"
+   ],
+   "p5": [
+    [
+     "work_35",
+     "shop_23",
+     "leisure_14",
+     "errand_39",
+     "None"
+    ],
+    "-0x1.65b597192ae8ap+10"
+   ]
+  }
+ },
+ "carla_sample|lower_middle|legacy_custom": {
+  "ids": [
+   "shop_63",
+   "None",
+   "shop_57",
+   "leisure_34",
+   "None",
+   "leisure_53",
+   "errand_2",
+   "shop_57",
+   "None",
+   "work_59",
+   "shop_40",
+   "leisure_14",
+   "errand_39",
+   "None"
+  ],
+  "segments": {
+   "p2": [
+    [
+     "shop_63",
+     "None"
+    ],
+    "-0x1.90f31f80c61e4p+5"
+   ],
+   "p3": [
+    [
+     "shop_57",
+     "leisure_34",
+     "None"
+    ],
+    "-0x1.65b2b70b239bep+6"
+   ],
+   "p4": [
+    [
+     "leisure_53",
+     "errand_2",
+     "shop_57",
+     "None"
+    ],
+    "-0x1.ae387fd3cab72p+7"
+   ],
+   "p5": [
+    [
+     "work_35",
+     "shop_70",
+     "leisure_77",
+     "errand_9",
+     "None"
+    ],
+    "-0x1.3727563a60b15p+7"
+   ]
+  }
+ },
+ "carla_sample|upper_middle|default": {
+  "ids": [
+   "shop_63",
+   "None",
+   "shop_36",
+   "leisure_69",
+   "None",
+   "leisure_14",
+   "errand_4",
+   "shop_79",
+   "None",
+   "work_45",
+   "shop_54",
+   "leisure_55",
+   "errand_9",
+   "None"
+  ],
+  "segments": {
+   "p2": [
+    [
+     "shop_63",
+     "None"
+    ],
+    "-0x1.73c48b4046c1bp+7"
+   ],
+   "p3": [
+    [
+     "shop_36",
+     "leisure_69",
+     "None"
+    ],
+    "-0x1.18a557dee110bp+8"
+   ],
+   "p4": [
+    [
+     "leisure_14",
+     "errand_4",
+     "shop_79",
+     "None"
+    ],
+    "-0x1.6ae80deb74d95p+7"
+   ],
+   "p5": [
+    [
+     "work_45",
+     "shop_54",
+     "leisure_50",
+     "errand_9",
+     "None"
+    ],
+    "-0x1.c8232e7c8f12bp+8"
+   ]
+  }
+ },
+ "carla_sample|upper_middle|weighted_log1p": {
+  "ids": [
+   "shop_63",
+   "None",
+   "shop_36",
+   "leisure_69",
+   "None",
+   "leisure_14",
+   "errand_4",
+   "shop_79",
+   "None",
+   "work_40",
+   "shop_14",
+   "leisure_34",
+   "errand_39",
+   "None"
+  ],
+  "segments": {
+   "p2": [
+    [
+     "shop_63",
+     "None"
+    ],
+    "-0x1.d0caaefa6f688p+5"
+   ],
+   "p3": [
+    [
+     "shop_36",
+     "leisure_69",
+     "None"
+    ],
+    "-0x1.5ab4b0e1aa68dp+6"
+   ],
+   "p4": [
+    [
+     "leisure_14",
+     "errand_4",
+     "shop_79",
+     "None"
+    ],
+    "-0x1.eb086fcbbbd84p+5"
+   ],
+   "p5": [
+    [
+     "work_45",
+     "shop_54",
+     "leisure_50",
+     "errand_9",
+     "None"
+    ],
+    "-0x1.1d8032dd0d89cp+7"
+   ]
+  }
+ },
+ "carla_sample|upper_middle|pot_heavy": {
+  "ids": [
+   "shop_10",
+   "None",
+   "shop_55",
+   "leisure_14",
+   "None",
+   "leisure_14",
+   "errand_4",
+   "shop_38",
+   "None",
+   "work_59",
+   "shop_40",
+   "leisure_50",
+   "errand_18",
+   "None"
+  ],
+  "segments": {
+   "p2": [
+    [
+     "shop_10",
+     "None"
+    ],
+    "0x1.ec3f54c6a104cp+8"
+   ],
+   "p3": [
+    [
+     "shop_55",
+     "leisure_14",
+     "None"
+    ],
+    "0x1.3ebe3eaa55ec2p+10"
+   ],
+   "p4": [
+    [
+     "leisure_14",
+     "errand_4",
+     "shop_38",
+     "None"
+    ],
+    "0x1.dd98dd4f803bap+10"
+   ],
+   "p5": [
+    [
+     "work_59",
+     "shop_40",
+     "leisure_50",
+     "errand_18",
+     "None"
+    ],
+    "0x1.18d864f064697p+11"
+   ]
+  }
+ },
+ "carla_sample|upper_middle|geometric": {
+  "ids": [
+   "shop_63",
+   "None",
+   "shop_36",
+   "leisure_69",
+   "None",
+   "leisure_14",
+   "errand_4",
+   "shop_79",
+   "None",
+   "work_40",
+   "shop_14",
+   "leisure_34",
+   "errand_39",
+   "None"
+  ],
+  "segments": {
+   "p2": [
+    [
+     "shop_63",
+     "None"
+    ],
+    "-0x1.9000000000000p+8"
+   ],
+   "p3": [
+    [
+     "shop_36",
+     "leisure_69",
+     "None"
+    ],
+    "-0x1.2bf2c8b05ee70p+9"
+   ],
+   "p4": [
+    [
+     "leisure_14",
+     "errand_4",
+     "shop_79",
+     "None"
+    ],
+    "-0x1.bcb855a28e31cp+8"
+   ],
+   "p5": [
+    [
+     "work_45",
+     "shop_54",
+     "leisure_50",
+     "errand_9",
+     "None"
+    ],
+    "-0x1.ee951346c87efp+9"
+   ]
+  }
+ },
+ "carla_sample|upper_middle|legacy_custom": {
+  "ids": [
+   "shop_63",
+   "None",
+   "shop_36",
+   "leisure_69",
+   "None",
+   "leisure_14",
+   "errand_4",
+   "shop_79",
+   "None",
+   "work_45",
+   "shop_54",
+   "leisure_55",
+   "errand_9",
+   "None"
+  ],
+  "segments": {
+   "p2": [
+    [
+     "shop_63",
+     "None"
+    ],
+    "-0x1.90f31f80c61e4p+5"
+   ],
+   "p3": [
+    [
+     "shop_36",
+     "leisure_69",
+     "None"
+    ],
+    "-0x1.31e41b55de56cp+6"
+   ],
+   "p4": [
+    [
+     "leisure_14",
+     "errand_4",
+     "shop_79",
+     "None"
+    ],
+    "-0x1.3096045bfd443p+5"
+   ],
+   "p5": [
+    [
+     "work_45",
+     "shop_54",
+     "leisure_55",
+     "errand_9",
+     "None"
+    ],
+    "-0x1.0ccbca36d2267p+7"
+   ]
+  }
+ },
+ "carla_sample|start|default": {
+  "ids": [
+   "shop_63",
+   "None",
+   "shop_57",
+   "leisure_34",
+   "None",
+   "leisure_14",
+   "errand_4",
+   "shop_79",
+   "None",
+   "work_45",
+   "shop_25",
+   "leisure_55",
+   "errand_9",
+   "None"
+  ],
+  "segments": {
+   "p2": [
+    [
+     "shop_63",
+     "None"
+    ],
+    "-0x1.73c48b4046c1bp+7"
+   ],
+   "p3": [
+    [
+     "shop_57",
+     "leisure_34",
+     "None"
+    ],
+    "-0x1.3e6524b3e8a1cp+8"
+   ],
+   "p4": [
+    [
+     "leisure_14",
+     "errand_4",
+     "shop_79",
+     "None"
+    ],
+    "-0x1.6ae80deb74d96p+7"
+   ],
+   "p5": [
+    [
+     "work_45",
+     "shop_25",
+     "leisure_55",
+     "errand_9",
+     "None"
+    ],
+    "-0x1.93655c7e296e9p+8"
+   ]
+  }
+ },
+ "carla_sample|start|weighted_log1p": {
+  "ids": [
+   "shop_63",
+   "None",
+   "shop_57",
+   "leisure_34",
+   "None",
+   "leisure_14",
+   "errand_4",
+   "shop_79",
+   "None",
+   "work_45",
+   "shop_25",
+   "leisure_55",
+   "errand_9",
+   "None"
+  ],
+  "segments": {
+   "p2": [
+    [
+     "shop_63",
+     "None"
+    ],
+    "-0x1.d0caaefa6f688p+5"
+   ],
+   "p3": [
+    [
+     "shop_57",
+     "leisure_34",
+     "None"
+    ],
+    "-0x1.86393c0dae3f5p+6"
+   ],
+   "p4": [
+    [
+     "leisure_14",
+     "errand_4",
+     "shop_79",
+     "None"
+    ],
+    "-0x1.eb086fcbbbd84p+5"
+   ],
+   "p5": [
+    [
+     "work_45",
+     "shop_25",
+     "leisure_55",
+     "errand_9",
+     "None"
+    ],
+    "-0x1.f4f2a805451d8p+6"
+   ]
+  }
+ },
+ "carla_sample|start|pot_heavy": {
+  "ids": [
+   "shop_10",
+   "None",
+   "shop_55",
+   "leisure_14",
+   "None",
+   "leisure_14",
+   "errand_4",
+   "shop_55",
+   "None",
+   "work_59",
+   "shop_40",
+   "leisure_14",
+   "errand_4",
+   "None"
+  ],
+  "segments": {
+   "p2": [
+    [
+     "shop_10",
+     "None"
+    ],
+    "0x1.ec3f54c6a104cp+8"
+   ],
+   "p3": [
+    [
+     "shop_55",
+     "leisure_14",
+     "None"
+    ],
+    "0x1.3ebe3eaa55ec2p+10"
+   ],
+   "p4": [
+    [
+     "leisure_14",
+     "errand_4",
+     "shop_55",
+     "None"
+    ],
+    "0x1.04a94def7c5f6p+11"
+   ],
+   "p5": [
+    [
+     "work_59",
+     "shop_40",
+     "leisure_14",
+     "errand_4",
+     "None"
+    ],
+    "0x1.466c57142fbafp+11"
+   ]
+  }
+ },
+ "carla_sample|start|geometric": {
+  "ids": [
+   "shop_63",
+   "None",
+   "shop_57",
+   "leisure_34",
+   "None",
+   "leisure_14",
+   "errand_4",
+   "shop_79",
+   "None",
+   "work_45",
+   "shop_25",
+   "leisure_55",
+   "errand_9",
+   "None"
+  ],
+  "segments": {
+   "p2": [
+    [
+     "shop_63",
+     "None"
+    ],
+    "-0x1.9000000000000p+8"
+   ],
+   "p3": [
+    [
+     "shop_57",
+     "leisure_34",
+     "None"
+    ],
+    "-0x1.4da14dd3e0d9ap+9"
+   ],
+   "p4": [
+    [
+     "leisure_14",
+     "errand_4",
+     "shop_79",
+     "None"
+    ],
+    "-0x1.bcb855a28e31cp+8"
+   ],
+   "p5": [
+    [
+     "work_45",
+     "shop_25",
+     "leisure_55",
+     "errand_9",
+     "None"
+    ],
+    "-0x1.b2a8bc689a200p+9"
+   ]
+  }
+ },
+ "carla_sample|start|legacy_custom": {
+  "ids": [
+   "shop_63",
+   "None",
+   "shop_57",
+   "leisure_34",
+   "None",
+   "leisure_14",
+   "errand_4",
+   "shop_79",
+   "None",
+   "work_59",
+   "shop_8",
+   "leisure_77",
+   "errand_39",
+   "None"
+  ],
+  "segments": {
+   "p2": [
+    [
+     "shop_63",
+     "None"
+    ],
+    "-0x1.90f31f80c61e4p+5"
+   ],
+   "p3": [
+    [
+     "shop_57",
+     "leisure_34",
+     "None"
+    ],
+    "-0x1.65b2b70b239bep+6"
+   ],
+   "p4": [
+    [
+     "leisure_14",
+     "errand_4",
+     "shop_79",
+     "None"
+    ],
+    "-0x1.3096045bfd444p+5"
+   ],
+   "p5": [
+    [
+     "work_45",
+     "shop_25",
+     "leisure_55",
+     "errand_9",
+     "None"
+    ],
+    "-0x1.b20dd586b09c3p+6"
+   ]
+  }
+ }
+}
