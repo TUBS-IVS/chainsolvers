@@ -1,28 +1,46 @@
+from types import MappingProxyType
+
 import numpy as np
+import pandas as pd
 import pytest
 
-from chainsolvers import Scorer, Selector
+from chainsolvers import Scorer, Selector, run
 from chainsolvers.locations import Locations
 
 POTS = np.array([0.0, 1.0, 2.5, 40.0, 1000.0])
 DDEV = np.array([0.0, 3.0, 12.5, 100.0, 7.25])
 ALL_MODES = ("geometric", "potential", "combined")
-ALL_TRANSFORMS = ("linear", "log1p", "log")
+ALL_TRANSFORMS = ("linear", "none", "log1p", "log")
 
 
-def _expected(mode, transform, pot_w, dist_w, pots, ddev):
-    """Documented Scorer formulas, computed directly (independent of Scorer)."""
-    if transform == "linear":
-        attr = np.asarray(pots, dtype=float)
-    elif transform == "log1p":
-        attr = np.log1p(np.asarray(pots, dtype=float))
-    else:
-        attr = np.log(np.maximum(np.asarray(pots, dtype=float), 1e-9))
-    if mode == "geometric":
-        return -dist_w * np.asarray(ddev, dtype=float)
-    if mode == "potential":
-        return pot_w * attr
-    return pot_w * attr - dist_w * np.asarray(ddev, dtype=float)
+class _PinnedBaseScorer:
+    """Frozen copy of Scorer.score/_attr from the pinned base commit d8d8ae7
+    (``git show d8d8ae7:src/chainsolvers/scoring_selection.py``), the reference for
+    "no activity_weights scores exactly as before"."""
+
+    def __init__(self, mode, pot_weight, dist_dev_weight, attr_transform):
+        self.mode = mode
+        self.pot_weight = float(pot_weight)
+        self.dist_dev_weight = float(dist_dev_weight)
+        self.attr_transform = str(attr_transform)
+
+    def _attr(self, potentials):
+        p = np.asarray(potentials, dtype=float)
+        if self.attr_transform in ("linear", "none"):
+            return p
+        if self.attr_transform == "log":
+            return np.log(np.maximum(p, 1e-9))
+        return np.log1p(p)
+
+    def score(self, *, potentials=None, dist_deviations=None):
+        if self.mode == "geometric":
+            return -self.dist_dev_weight * np.asarray(dist_deviations, dtype=float)
+        if self.mode == "potential":
+            return self.pot_weight * self._attr(potentials)
+        return (
+            self.pot_weight * self._attr(potentials)
+            - self.dist_dev_weight * np.asarray(dist_deviations, dtype=float)
+        )
 
 
 def test_activity_weights_override_globals():
@@ -69,7 +87,8 @@ def test_activity_weights_override_globals():
 @pytest.mark.parametrize("transform", ALL_TRANSFORMS)
 def test_no_activity_weights_is_identical(mode, transform):
     kwargs = dict(pot_weight=1.7, dist_dev_weight=0.3, attr_transform=transform)
-    expected = _expected(mode, transform, 1.7, 0.3, POTS, DDEV)
+    expected = _PinnedBaseScorer(mode, 1.7, 0.3, transform).score(
+        potentials=POTS, dist_deviations=DDEV)
     variants = {
         "none": Scorer(mode, **kwargs),
         "none_explicit": Scorer(mode, activity_weights=None, **kwargs),
@@ -93,21 +112,70 @@ def test_partial_activity_weight_entry_raises(partial):
         Scorer(activity_weights={"shop": partial})
 
 
-def test_invalid_activity_weights_raise():
+_OK = {"pot_weight": 1.0, "dist_dev_weight": 1.0}
+
+
+@pytest.mark.parametrize("bad_value", [
+    -0.1, float("nan"), float("inf"), float("-inf"),
+    True, False,            # bool is an int subclass but never a weight
+    "0.5", None, [1.0], b"1",
+])
+@pytest.mark.parametrize("key", ["pot_weight", "dist_dev_weight"])
+def test_invalid_weight_values_raise(key, bad_value):
+    entry = dict(_OK)
+    entry[key] = bad_value
     with pytest.raises(ValueError):
-        Scorer(activity_weights={"shop": {"pot_weigth": 1.0}})  # typo'd key
+        Scorer(activity_weights={"shop": entry})
+
+
+@pytest.mark.parametrize("good_value", [0, 0.0, 3, 2.5, np.float64(2.0), np.int64(2)])
+def test_numeric_weight_values_accepted(good_value):
+    sc = Scorer(activity_weights={"shop": {"pot_weight": good_value, "dist_dev_weight": good_value}})
+    assert sc.activity_weights["shop"]["pot_weight"] == float(good_value)
+
+
+@pytest.mark.parametrize("bad_top", [[("shop", _OK)], "shop", 1.0, ["shop"]])
+def test_non_mapping_top_level_raises(bad_top):
     with pytest.raises(ValueError):
-        Scorer(activity_weights={"shop": {"pot_weight": 1.0, "dist_dev_weight": 1.0, "extra": 2.0}})
+        Scorer(activity_weights=bad_top)
+
+
+@pytest.mark.parametrize("bad_entry", [1.0, "x", None, [("pot_weight", 1.0)], {}])
+def test_non_mapping_or_empty_entry_raises(bad_entry):
     with pytest.raises(ValueError):
-        Scorer(activity_weights={"shop": {"pot_weight": 1.0, "dist_dev_weight": -0.1}})
+        Scorer(activity_weights={"shop": bad_entry})
+
+
+def test_unknown_entry_key_raises():
     with pytest.raises(ValueError):
-        Scorer(activity_weights={"shop": {"pot_weight": -1.0, "dist_dev_weight": 1.0}})
+        Scorer(activity_weights={"shop": {"pot_weigth": 1.0, **_OK}})  # typo'd extra key
     with pytest.raises(ValueError):
-        Scorer(activity_weights={"shop": {"pot_weight": float("nan"), "dist_dev_weight": 1.0}})
+        Scorer(activity_weights={"shop": {"pot_weigth": 1.0, "dist_dev_weight": 1.0}})
+
+
+@pytest.mark.parametrize("bad_key", [None, 1, "", " ", " shop", "shop ", "\tshop", ("shop",)])
+def test_activity_type_keys_must_be_clean_non_empty_strings(bad_key):
     with pytest.raises(ValueError):
-        Scorer(activity_weights={"shop": 1.0})  # entry is not a mapping
-    with pytest.raises(ValueError):
-        Scorer(activity_weights={"shop": {}})  # empty entry is almost certainly a mistake
+        Scorer(activity_weights={bad_key: dict(_OK)})
+
+
+def test_activity_weights_are_read_only_copy():
+    src = {"shop": {"pot_weight": 2.0, "dist_dev_weight": 3.0}}
+    sc = Scorer(activity_weights=src)
+    # later mutation of the caller's dict cannot bypass validation or change the scorer
+    src["shop"]["pot_weight"] = -5.0
+    src["bad key"] = {"pot_weight": 1.0}
+    assert sc.activity_weights["shop"]["pot_weight"] == 2.0
+    assert "bad key" not in sc.activity_weights
+    # the stored mapping (and every entry) is read-only
+    with pytest.raises(TypeError):
+        sc.activity_weights["work"] = dict(_OK)
+    with pytest.raises(TypeError):
+        sc.activity_weights["shop"]["pot_weight"] = -1.0
+    with pytest.raises(TypeError):
+        del sc.activity_weights["shop"]
+    assert isinstance(sc.activity_weights, MappingProxyType)
+    assert Scorer().activity_weights == {}
 
 
 class _RecordingScorer:
@@ -161,34 +229,215 @@ def test_locations_pass_act_type_to_scorer():
     assert rec.act_types == ["shop", "shop"]
 
 
-DP_SOLVERS = ["dp_rings", "dp_carla", "dp_rings_refine", "dp_carla_refine",
-              "dp_carla_pot", "dp_full", "milp", "dp_sample"]
+# Every registered solver must be classified: the CARLA family applies per-activity weights,
+# the DP/MILP solvers refuse them. A new solver fails test_every_registered_solver_is_classified
+# until it is put in one of the lists (and, if it scores, wired to act_type).
+ACCEPTING_SOLVERS = ["carla", "carla_sample"]
+# carla_plus is an unimplemented stub: it cannot even be set up (its config handling raises) and
+# solve() raises NotImplementedError, so it never scores. Re-classify it when it is implemented.
+STUB_SOLVERS = ["carla_plus"]
+REJECTING_SOLVERS = ["dp_full", "dp_rings", "dp_carla", "dp_rings_refine", "dp_carla_refine",
+                     "dp_carla_pot", "dp_sample", "milp"]
+_WEIGHTS = {"shop": {"pot_weight": 1.0, "dist_dev_weight": 2.0}}
 
 
-@pytest.mark.parametrize("solver", DP_SOLVERS)
+def _two_type_locations():
+    ids = {"shop": np.array(["a", "b"], dtype=object), "work": np.array(["c", "d"], dtype=object)}
+    coords = {t: np.array([[1.0, 0.0], [2.0, 0.0]]) for t in ids}
+    pots = {t: np.ones(2) for t in ids}
+    return ids, coords, pots
+
+
+def test_every_registered_solver_is_classified():
+    lists = [ACCEPTING_SOLVERS, REJECTING_SOLVERS, STUB_SOLVERS]
+    assert sum(len(x) for x in lists) == len(set().union(*lists)), "a solver is in two lists"
+    assert set(run.SOLVER_REGISTRY) == set().union(*lists)
+
+
+@pytest.mark.parametrize("solver", REJECTING_SOLVERS)
 def test_dp_solvers_reject_activity_weights(solver):
-    from chainsolvers import run
-
-    ids = {"shop": np.array(["a", "b"], dtype=object)}
-    coords = {"shop": np.array([[1.0, 0.0], [2.0, 0.0]])}
-    pots = {"shop": np.ones(2)}
-    weights = {"shop": {"pot_weight": 1.0, "dist_dev_weight": 2.0}}
+    loc = _two_type_locations()
     with pytest.raises(ValueError, match="CARLA"):
-        run.setup(locations_tuple=(ids, coords, pots), solver=solver,
-                  scorer=Scorer("combined", activity_weights=weights), rng_seed=1)
+        run.setup(locations_tuple=loc, solver=solver,
+                  scorer=Scorer("combined", activity_weights=_WEIGHTS), rng_seed=1)
     # empty / None map keeps today's behaviour: the solver is built
     for ok in (None, {}):
-        run.setup(locations_tuple=(ids, coords, pots), solver=solver,
+        run.setup(locations_tuple=loc, solver=solver,
                   scorer=Scorer("combined", activity_weights=ok), rng_seed=1)
 
 
-@pytest.mark.parametrize("solver", ["carla", "carla_sample"])
+@pytest.mark.parametrize("solver", ACCEPTING_SOLVERS)
 def test_carla_family_accepts_activity_weights(solver):
-    from chainsolvers import run
+    run.setup(locations_tuple=_two_type_locations(), solver=solver,
+              scorer=Scorer("combined", activity_weights=_WEIGHTS), rng_seed=1)
 
-    ids = {"shop": np.array(["a", "b"], dtype=object)}
-    coords = {"shop": np.array([[1.0, 0.0], [2.0, 0.0]])}
-    pots = {"shop": np.ones(2)}
-    weights = {"shop": {"pot_weight": 1.0, "dist_dev_weight": 2.0}}
-    run.setup(locations_tuple=(ids, coords, pots), solver=solver,
-              scorer=Scorer("combined", activity_weights=weights), rng_seed=1)
+
+def test_setup_rejects_activity_weights_for_unknown_location_types():
+    weights = {"shop": dict(_OK), "shopp": dict(_OK), "visit": dict(_OK)}
+    with pytest.raises(ValueError) as exc:
+        run.setup(locations_tuple=_two_type_locations(), solver="carla",
+                  scorer=Scorer("combined", activity_weights=weights), rng_seed=1)
+    msg = str(exc.value)
+    assert "shopp" in msg and "visit" in msg          # the unknown keys
+    assert "shop'" in msg and "work" in msg           # the known location types
+    # a scorer without activity_weights (or a custom one) is not affected
+    run.setup(locations_tuple=_two_type_locations(), solver="carla", rng_seed=1)
+
+
+# ----------------------------------------------------------------------------------------
+# solver level (run.setup / run.solve)
+# ----------------------------------------------------------------------------------------
+
+def _typed_grid(pots_by_type):
+    xs = np.arange(-10.0, 60.0 + 1e-9, 5.0)
+    ys = np.arange(-30.0, 30.0 + 1e-9, 5.0)
+    grid = np.array([[x, y] for x in xs for y in ys], dtype=float)
+    ids = {t: np.array([f"{t}_{i}" for i in range(len(grid))], dtype=object) for t in pots_by_type}
+    coords = {t: grid.copy() for t in pots_by_type}
+    pots = {t: np.full(len(grid), float(c)) for t, c in pots_by_type.items()}
+    return ids, coords, pots
+
+
+def _chain(person, act_types, distances, start=(0.0, 0.0), end=(50.0, 0.0)):
+    n = len(distances)
+    return [{
+        "unique_person_id": person, "unique_leg_id": f"{person}_l{k}", "to_act_type": act_types[k],
+        "distance_meters": float(distances[k]),
+        "from_x": start[0] if k == 0 else np.nan, "from_y": start[1] if k == 0 else np.nan,
+        "to_x": end[0] if k == n - 1 else np.nan, "to_y": end[1] if k == n - 1 else np.nan,
+    } for k in range(n)]
+
+
+MIXED_TYPES = ["work", "shop", "leisure", "errand", "hotel"]   # 5 legs, 4 placed activities
+POT_OF_TYPE = {"work": 1.0, "shop": 2.0, "leisure": 3.0, "errand": 4.0}
+MIXED_DISTANCES = [12.0, 10.0, 11.0, 10.0, 12.0]
+
+
+class _TypeCheckingScorer:
+    """Real Scorer that records (act_type, potentials) of every call. Each location type has a
+    constant potential, so the potentials identify the type of the candidates being scored."""
+
+    def __init__(self):
+        self.inner = Scorer("combined", pot_weight=1.0, dist_dev_weight=1.0)
+        self.calls = []
+
+    def score(self, *, potentials=None, dist_deviations=None, act_type=None):
+        self.calls.append((act_type, np.unique(potentials)))
+        return self.inner.score(potentials=potentials, dist_deviations=dist_deviations,
+                                act_type=act_type)
+
+
+def test_carla_sample_passes_placed_activity_type_on_mixed_chain():
+    scorer = _TypeCheckingScorer()
+    ctx = run.setup(locations_tuple=_typed_grid(POT_OF_TYPE), solver="carla_sample",
+                    scorer=scorer, rng_seed=7)
+    df = pd.DataFrame(_chain("p", MIXED_TYPES, MIXED_DISTANCES))
+    rdf, _, valid = run.solve(ctx=ctx, plans_df=df)
+    assert valid
+    assert len(scorer.calls) >= 4
+    for act_type, pots in scorer.calls:
+        assert act_type is not None
+        assert len(pots) == 1 and pots[0] == POT_OF_TYPE[act_type], (act_type, pots)
+    assert {t for t, _ in scorer.calls} == set(POT_OF_TYPE)       # every placed type was scored
+    # and the placements really are of the requested types
+    placed = rdf.loc[rdf.to_act_identifier.notna(), "to_act_identifier"].str.rsplit("_", n=1).str[0]
+    assert list(placed) == MIXED_TYPES[:4]
+
+
+class _LegacyScorer:
+    """README signature: score(*, potentials=None, dist_deviations=None), no act_type."""
+
+    def __init__(self):
+        self.inner = Scorer("combined", pot_weight=1.0, dist_dev_weight=1.0)
+        self.n_calls = 0
+
+    def score(self, *, potentials=None, dist_deviations=None):
+        self.n_calls += 1
+        return self.inner.score(potentials=potentials, dist_deviations=dist_deviations)
+
+
+class _KwargsScorer:
+    def __init__(self):
+        self.inner = Scorer("combined", pot_weight=1.0, dist_dev_weight=1.0)
+        self.act_types = []
+
+    def score(self, **kwargs):
+        self.act_types.append(kwargs.get("act_type"))
+        return self.inner.score(potentials=kwargs["potentials"],
+                                dist_deviations=kwargs["dist_deviations"])
+
+
+@pytest.mark.parametrize("solver", ["carla", "carla_sample"])
+def test_legacy_signature_scorer_still_works(solver):
+    df = pd.DataFrame(_chain("p", MIXED_TYPES, MIXED_DISTANCES))
+    legacy = _LegacyScorer()
+    ctx = run.setup(locations_tuple=_typed_grid(POT_OF_TYPE), solver=solver,
+                    scorer=legacy, rng_seed=7)
+    rdf_legacy, _, valid = run.solve(ctx=ctx, plans_df=df)
+    assert valid and legacy.n_calls >= 4
+    # same seed, real Scorer: identical placements (the legacy path changes nothing)
+    ctx = run.setup(locations_tuple=_typed_grid(POT_OF_TYPE), solver=solver,
+                    scorer=Scorer("combined"), rng_seed=7)
+    rdf_ref, _, _ = run.solve(ctx=ctx, plans_df=df)
+    assert list(rdf_legacy.to_act_identifier) == list(rdf_ref.to_act_identifier)
+
+
+def test_var_keyword_scorer_receives_act_type():
+    df = pd.DataFrame(_chain("p", MIXED_TYPES, MIXED_DISTANCES))
+    sc = _KwargsScorer()
+    ctx = run.setup(locations_tuple=_typed_grid(POT_OF_TYPE), solver="carla", scorer=sc, rng_seed=7)
+    _, _, valid = run.solve(ctx=ctx, plans_df=df)
+    assert valid and sc.act_types and None not in sc.act_types
+    assert set(sc.act_types) == set(POT_OF_TYPE)
+
+
+def test_scorer_signature_is_inspected_once(monkeypatch):
+    import inspect
+    from chainsolvers import locations as loc_mod
+
+    calls = []
+    real = inspect.signature
+
+    def counting(obj, *a, **k):
+        calls.append(obj)
+        return real(obj, *a, **k)
+
+    monkeypatch.setattr(loc_mod.inspect, "signature", counting)
+    df = pd.DataFrame(_chain("p", MIXED_TYPES, MIXED_DISTANCES))
+    legacy = _LegacyScorer()
+    ctx = run.setup(locations_tuple=_typed_grid(POT_OF_TYPE), solver="carla", scorer=legacy, rng_seed=7)
+    run.solve(ctx=ctx, plans_df=df)
+    assert legacy.n_calls > 1
+    assert len(calls) == 1
+
+
+def _rand_catalog(types, n=150, box=60.0, seed=3):
+    rng = np.random.default_rng(seed)
+    grid = rng.uniform(-box, box, size=(n, 2))
+    pots = {t: rng.uniform(0.1, 10.0, size=n) for t in types}
+    ids = {t: np.array([f"{t}_{i}" for i in range(n)], dtype=object) for t in types}
+    return ids, {t: grid.copy() for t in types}, pots
+
+
+def test_override_for_one_type_changes_only_that_types_placements():
+    # Two independent persons with identical geometry, one places a "work", one a "shop"
+    # activity (same candidate coordinates, different random potentials). Deterministic
+    # top_n selection: an override for "shop" must move the shop placement and leave the
+    # work placement untouched.
+    df = pd.DataFrame(_chain("pw", ["work", "home"], [30.0, 30.0])
+                      + _chain("ps", ["shop", "home"], [30.0, 30.0]))
+    loc = _rand_catalog(["work", "shop"])
+
+    def placed(scorer):
+        ctx = run.setup(locations_tuple=loc, solver="carla", scorer=scorer, rng_seed=11)
+        rdf, _, valid = run.solve(ctx=ctx, plans_df=df)
+        assert valid
+        first = rdf[rdf.unique_leg_id.str.endswith("_l0")].set_index("unique_person_id")
+        return first.loc["pw", "to_act_identifier"], first.loc["ps", "to_act_identifier"]
+
+    base_work, base_shop = placed(Scorer("combined", pot_weight=1.0, dist_dev_weight=1.0))
+    over_work, over_shop = placed(Scorer(
+        "combined", pot_weight=1.0, dist_dev_weight=1.0,
+        activity_weights={"shop": {"pot_weight": 1000.0, "dist_dev_weight": 1.0}}))
+    assert over_work == base_work
+    assert over_shop != base_shop

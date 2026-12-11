@@ -151,7 +151,32 @@ cs.setup(..., scorer=cs.Scorer(mode="combined", pot_weight=1.0, dist_dev_weight=
 > your potentials). Scores are intentionally left un-normalised because the solver sums per-segment scores
 > as it recurses; normalising would make them non-additive across the chain.
 
+### Per-activity-type weights
+
+`Scorer.score(*, potentials=None, dist_deviations=None, act_type=None)` takes the type of the activity being
+placed. With `activity_weights` the global `pot_weight` / `dist_dev_weight` pair can be overridden per type:
+
+```python
+cs.setup(..., solver="carla", scorer=cs.Scorer(
+    mode="combined", pot_weight=1.0, dist_dev_weight=1.0,
+    activity_weights={"shopping": {"pot_weight": 0.5, "dist_dev_weight": 4.0}},
+))
+```
+
+- Every entry must hold **both** `pot_weight` and `dist_dev_weight` (finite numbers >= 0; no bool or string values).
+  Keys are activity type names (non-empty strings, no surrounding whitespace).
+- `setup` raises if a key is not one of your location types (a typo would otherwise never apply).
+- Types without an entry, and calls without `act_type`, use the global pair. A scorer without `activity_weights`
+  scores exactly as before.
+- Only the CARLA family (`carla`, `carla_sample`) applies the overrides. The DP/MILP solvers (`dp_*`, `milp`)
+  raise a `ValueError` at setup if the scorer has non-empty `activity_weights`.
+
+### Custom scorers and selectors
+
 You can also pass any object exposing a compatible `score(*, potentials=None, dist_deviations=None)` method,
-and likewise a custom `selector`. `cs.Scorer`, `cs.Selector`, and `cs.ScoreMode` are exported from the package.
+and likewise a custom `selector`. The solver passes `act_type=<type of the activity being placed>` only if your
+`score` accepts an `act_type` parameter or `**kwargs`; the signature is inspected once. Existing scorers without
+it keep working unchanged (they just cannot use per-activity weights).
+`cs.Scorer`, `cs.Selector`, and `cs.ScoreMode` are exported from the package.
 
 

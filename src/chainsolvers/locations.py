@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Dict, Tuple, Optional, Any, List, Sequence, Union, Protocol
 import numpy as np
 from scipy.spatial import cKDTree
+import inspect
 import math
 import logging
 
@@ -47,6 +48,8 @@ class Locations:
         self.coordinates = coordinates
         self.potentials = potentials
         self.stats_tracker = stats_tracker
+        # id(scorer) -> (scorer, accepts act_type); see _score
+        self._scorer_act_type_support: Dict[int, Tuple[Any, bool]] = {}
 
         self.trees = {}
         for act_type, coords in self.coordinates.items():
@@ -448,6 +451,35 @@ class Locations:
         # Concatenate per-intersection results (views if contiguous)
         return ids.reshape(-1), coords.reshape(-1, 2), pots.reshape(-1)
 
+    def _score(self, scorer, *, potentials, dist_deviations, act_type):
+        """Call ``scorer.score``, passing ``act_type`` only if the scorer's ``score`` accepts it.
+
+        Scorers written to the documented ``score(*, potentials=None, dist_deviations=None)``
+        signature keep working (they just cannot use per-activity weights); a ``score`` with an
+        ``act_type`` parameter or ``**kwargs`` receives the activity type. The signature is
+        inspected once per scorer object and the result cached.
+        """
+        entry = self._scorer_act_type_support.get(id(scorer))
+        if entry is None:
+            try:
+                params = inspect.signature(scorer.score).parameters
+                accepts = "act_type" in params or any(
+                    p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values()
+                )
+            except (TypeError, ValueError):
+                accepts = False
+            if not accepts:
+                logger.info(
+                    "[Locations] %s.score() does not accept 'act_type': calling it without the "
+                    "activity type (per-activity weights cannot apply to this scorer).",
+                    type(scorer).__name__,
+                )
+            # keep a reference to the scorer so its id() cannot be reused while cached
+            entry = self._scorer_act_type_support[id(scorer)] = (scorer, accepts)
+        if entry[1]:
+            return scorer.score(potentials=potentials, dist_deviations=dist_deviations, act_type=act_type)
+        return scorer.score(potentials=potentials, dist_deviations=dist_deviations)
+
     def get_best_circle_intersection_locations(
             self, *,
             act_type: str,
@@ -457,8 +489,8 @@ class Locations:
             dist_act_to_end: float,
             min_candidates: int = 5,
             sel_candidates: int = 1,
-            scorer=None,  # score(potentials:(k,), dist_deviations:(k,)) -> (k,)
-            selector=None,  # select(scores:(k,), n:int, strategy:str, coords:ndarray|None, rng:Generator|None) -> (n,)
+            scorer=None,  # score(*, potentials:(k,), dist_deviations:(k,)[, act_type:str]) -> (k,)
+            selector=None,  # select(scores:(k,), num_candidates:int, strategy:str, coords:ndarray|None, rng:Generator|None) -> (n,)
             selection_strategy: str = "top_n",
             near_eps: float = 1.0,
             rng: np.random.Generator | None = None,
@@ -504,7 +536,7 @@ class Locations:
         )
 
         # Scores (k,)
-        scores = scorer.score(potentials=pots, dist_deviations=ddev, act_type=act_type).astype(float, copy=False)
+        scores = self._score(scorer, potentials=pots, dist_deviations=ddev, act_type=act_type).astype(float, copy=False)
         sel_idx = selector.select(scores, sel_candidates, selection_strategy, coords=coords, rng=rng)
 
         # Slice and return
@@ -522,10 +554,10 @@ class Locations:
             sel_candidates: int = 1,
             max_iterations: Optional[int] = None,
             selection_strategy: Optional[str] = None,
-            scorer=None,  # expects: evaluate(potentials:(k,), dist_deviations:(k,)) -> scores:(k,)
+            scorer=None,  # score(*, potentials:(k,), dist_deviations:(k,)[, act_type:str]) -> scores:(k,)
             selector=None,
             rng: np.random.Generator | None = None,
-            # expects: select_candidate_indices(scores:(k,), num_candidates:int, strategy:str, coords:(k,2)) -> (idx,(n,)), (sel_scores,(n,))
+            # selector.select(scores:(k,), num_candidates:int, strategy:str, coords:(k,2), rng) -> idx:(n,)
     ) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
         """
         Overlapping rings → candidates → score → select.
@@ -591,8 +623,8 @@ class Locations:
             if np.any(temp_deviations > 0.01):
                 raise ValueError("Total deviations should be zero in no-iteration case.")
 
-        temp_scores = scorer.score(potentials=cand_pots, dist_deviations=temp_deviations, act_type=act_type)
-        scores = scorer.score(potentials=cand_pots, dist_deviations=permanent_deviations, act_type=act_type)
+        temp_scores = self._score(scorer, potentials=cand_pots, dist_deviations=temp_deviations, act_type=act_type)
+        scores = self._score(scorer, potentials=cand_pots, dist_deviations=permanent_deviations, act_type=act_type)
 
         sel_idx = selector.select(
             scores=temp_scores, # use temp scores for heuristics

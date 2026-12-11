@@ -1,7 +1,9 @@
 import numpy as np
 import logging
+import numbers
 from collections.abc import Mapping
 from enum import Enum
+from types import MappingProxyType
 
 from . import helpers as h
 
@@ -51,8 +53,11 @@ class Scorer:
     activity_weights : mapping, optional
         Per-activity-type overrides of the global weights, ``{act_type: {"pot_weight": w,
         "dist_dev_weight": w}}``. Every entry must hold both keys (no partial entries, so no
-        silent fallback to the global value); a missing or unknown key, a non-mapping entry,
-        or a negative / non-finite value raises ``ValueError``. The override applies only
+        silent fallback to the global value). Keys are activity type names (non-empty strings
+        without surrounding whitespace); values are real numbers >= 0 and finite (no bool, no
+        strings). A missing or unknown key, a non-mapping entry or any invalid key or value
+        raises ``ValueError``. The mapping is stored as a read-only copy (``MappingProxyType``).
+        ``run.setup`` additionally rejects types that are not location types. The override applies only
         when :meth:`score` is called with that ``act_type``; for ``act_type=None`` or a type
         without an entry the global pair applies, so a scorer without ``activity_weights``
         scores exactly as before. Only the CARLA family applies the overrides; the DP solvers
@@ -76,17 +81,22 @@ class Scorer:
         # attractiveness form applied to potentials in POTENTIAL/COMBINED modes: "linear" (raw P,
         # the historical default), "log1p" (= log(1+P), the calibrated-MNL form), or "log".
         self.attr_transform = str(attr_transform)
-        # validated, normalised copy: {act_type: {"pot_weight": float, "dist_dev_weight": float}}
+        # validated, read-only copy: {act_type: {"pot_weight": float, "dist_dev_weight": float}}
         self.activity_weights = self._validate_activity_weights(activity_weights)
 
     @classmethod
-    def _validate_activity_weights(cls, activity_weights) -> dict:
+    def _validate_activity_weights(cls, activity_weights) -> Mapping:
         if activity_weights is None:
-            return {}
+            return MappingProxyType({})
         if not isinstance(activity_weights, Mapping):
             raise ValueError("activity_weights must be a mapping {act_type: {weight_name: value}}.")
         out: dict = {}
         for act_type, entry in activity_weights.items():
+            if not isinstance(act_type, str) or not act_type or act_type != act_type.strip():
+                raise ValueError(
+                    f"activity_weights keys must be non-empty strings without surrounding "
+                    f"whitespace (activity type names), got {act_type!r}."
+                )
             if not isinstance(entry, Mapping):
                 raise ValueError(
                     f"activity_weights[{act_type!r}] must be a mapping holding both "
@@ -106,19 +116,20 @@ class Scorer:
                 )
             clean = {}
             for key, value in entry.items():
-                try:
-                    w = float(value)
-                except (TypeError, ValueError):
+                # bool is an int subclass but never a meaningful weight; strings are not parsed
+                if isinstance(value, bool) or not isinstance(value, numbers.Real):
                     raise ValueError(
-                        f"activity_weights[{act_type!r}][{key!r}] must be a number, got {value!r}."
-                    ) from None
+                        f"activity_weights[{act_type!r}][{key!r}] must be a real number "
+                        f"(not bool or str), got {value!r}."
+                    )
+                w = float(value)
                 if not np.isfinite(w) or w < 0.0:
                     raise ValueError(
                         f"activity_weights[{act_type!r}][{key!r}] must be finite and >= 0, got {value!r}."
                     )
                 clean[key] = w
-            out[act_type] = clean
-        return out
+            out[act_type] = MappingProxyType(clean)
+        return MappingProxyType(out)
 
     def _weights_for(self, act_type: "str | None") -> "tuple[float, float]":
         """(pot_weight, dist_dev_weight) for ``act_type``: its override where given, else the global pair."""
