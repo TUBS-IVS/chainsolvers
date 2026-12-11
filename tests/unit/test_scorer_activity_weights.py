@@ -620,3 +620,76 @@ def test_override_for_one_type_changes_only_that_types_placements():
         activity_weights={"shop": {"pot_weight": 1000.0, "dist_dev_weight": 1.0}}))
     assert over_work == base_work
     assert over_shop != base_shop
+
+
+# ----------------------------------------------------------------------------------------------
+# an explicit signature wins over the inherited opt-in flag
+# ----------------------------------------------------------------------------------------------
+
+class _OldSignatureSubclass(Scorer):
+    """Subclass written against d8d8ae7: overrides score with the old documented signature.
+    It inherits accepts_act_type / accepts_deviation_act_types = True from Scorer."""
+
+    def score(self, *, potentials=None, dist_deviations=None):
+        return super().score(potentials=potentials, dist_deviations=dist_deviations)
+
+
+class _KwargsSubclass(Scorer):
+    """Subclass that forwards **kwargs and names nothing: the inherited flags apply."""
+
+    def score(self, **kwargs):
+        return super().score(**kwargs)
+
+
+@pytest.mark.parametrize("solver", ["carla", "carla_sample"])
+def test_old_signature_scorer_subclass_is_called_the_old_way(solver):
+    df = pd.DataFrame(_chain("p", MIXED_TYPES, MIXED_DISTANCES))
+
+    def run_with(scorer):
+        ctx = run.setup(locations_tuple=_typed_grid(POT_OF_TYPE), solver=solver, scorer=scorer, rng_seed=7)
+        rdf, _, valid = run.solve(ctx=ctx, plans_df=df)
+        assert valid
+        return list(rdf.to_act_identifier)
+
+    # worked on d8d8ae7; must neither raise TypeError nor change placements
+    assert run_with(_OldSignatureSubclass("combined")) == run_with(Scorer("combined"))
+
+
+@pytest.mark.parametrize("solver", ["carla", "carla_sample"])
+def test_kwargs_scorer_subclass_uses_the_inherited_opt_in(solver):
+    df = pd.DataFrame(_chain("p", MIXED_TYPES, MIXED_DISTANCES))
+    weights = {"shop": {"pot_weight": 0.5, "dist_dev_weight": 3.0},
+               "leisure": {"pot_weight": 2.0, "dist_dev_weight": 0.2}}
+
+    def run_with(scorer):
+        ctx = run.setup(locations_tuple=_typed_grid(POT_OF_TYPE), solver=solver, scorer=scorer, rng_seed=7)
+        rdf, _, valid = run.solve(ctx=ctx, plans_df=df)
+        assert valid
+        return list(rdf.to_act_identifier)
+
+    assert run_with(_KwargsSubclass("combined", activity_weights=weights)) == \
+        run_with(Scorer("combined", activity_weights=weights))
+
+
+def _keyword_log_records(caplog, scorer):
+    import logging
+    caplog.clear()
+    with caplog.at_level(logging.INFO, logger="chainsolvers.locations"):
+        ctx = run.setup(locations_tuple=_typed_grid(POT_OF_TYPE), solver="carla", scorer=scorer, rng_seed=7)
+        run.solve(ctx=ctx, plans_df=pd.DataFrame(_chain("p", MIXED_TYPES, MIXED_DISTANCES)))
+    return [r for r in caplog.records if r.name == "chainsolvers.locations" and "keyword" in r.getMessage()]
+
+
+def test_legacy_path_with_activity_weights_warns_once(caplog):
+    import logging
+    sc = _OldSignatureSubclass("combined", activity_weights={"shop": {"pot_weight": 1.0, "dist_dev_weight": 2.0}})
+    recs = _keyword_log_records(caplog, sc)
+    dev = [r for r in recs if "deviation_act_types" in r.getMessage()]
+    assert len(dev) == 1 and dev[0].levelno == logging.WARNING      # once per scorer, many score calls
+    assert "recursion-dependent" in dev[0].getMessage()
+    # without overrides the same fallback is only INFO
+    recs = _keyword_log_records(caplog, _OldSignatureSubclass("combined"))
+    assert recs and all(r.levelno == logging.INFO for r in recs)
+    # the library Scorer takes both keywords: nothing logged
+    assert _keyword_log_records(caplog, Scorer("combined", activity_weights={
+        "shop": {"pot_weight": 1.0, "dist_dev_weight": 2.0}})) == []

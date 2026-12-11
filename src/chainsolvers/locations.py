@@ -457,14 +457,21 @@ class Locations:
     def _scorer_keywords(self, scorer) -> frozenset:
         """The optional keywords (``act_type``, ``deviation_act_types``) ``scorer.score`` accepts.
 
-        A keyword is passed only if ``score`` declares a parameter of that name that can be
-        passed by keyword (kind POSITIONAL_OR_KEYWORD or KEYWORD_ONLY), or if the scorer opts in
-        explicitly with a class attribute ``accepts_<keyword> = True`` (the library
-        :class:`~chainsolvers.scoring_selection.Scorer` does). A ``**kwargs``-only ``score`` is
-        treated as legacy unless it opts in: an opaque forwarding wrapper cannot vouch for its
-        delegate. A positional-only parameter does not count. The signature is inspected once
-        per scorer object and the result cached; a ``TypeError`` raised inside ``score`` is
-        never retried.
+        An explicit parameter list wins: if the running ``score`` names the keyword as a
+        parameter that can be passed by keyword (kind POSITIONAL_OR_KEYWORD or KEYWORD_ONLY), it
+        is passed; if it names it only positionally, or does not name it and takes no
+        ``**kwargs``, it is not passed. Only a ``score`` that takes ``**kwargs`` without naming
+        the keyword consults the opt-in class attribute ``accepts_<keyword> = True``: an opaque
+        forwarding wrapper cannot vouch for its delegate unless it says so. The flag is never
+        consulted for an explicit signature, so a subclass of
+        :class:`~chainsolvers.scoring_selection.Scorer` that overrides ``score`` with the old
+        ``score(*, potentials, dist_deviations)`` signature is called the old way even though
+        it inherits ``accepts_* = True``.
+
+        The signature is inspected once per scorer object and the result cached; a
+        ``TypeError`` raised inside ``score`` is never retried. A scorer with non-empty
+        ``activity_weights`` that cannot take a keyword (so its per-activity weights cannot
+        apply leg-exactly) is reported with a WARNING, any other legacy scorer at INFO, once.
         """
         entry = self._scorer_keyword_support.get(id(scorer))
         if entry is None:
@@ -473,24 +480,35 @@ class Locations:
             except (TypeError, ValueError):
                 params = {}
             by_keyword = (inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.KEYWORD_ONLY)
-            accepted = frozenset(
-                name for name in self._OPTIONAL_SCORER_KEYWORDS
-                if (name in params and params[name].kind in by_keyword)
-                or getattr(scorer, f"accepts_{name}", False) is True
-            )
+            takes_var_keyword = any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values())
+
+            def accepts(name: str) -> bool:
+                if name in params:                   # explicit parameter list wins
+                    return params[name].kind in by_keyword
+                return takes_var_keyword and getattr(scorer, f"accepts_{name}", False) is True
+
+            accepted = frozenset(n for n in self._OPTIONAL_SCORER_KEYWORDS if accepts(n))
+            has_overrides = bool(getattr(scorer, "activity_weights", None))
+            level = logging.WARNING if has_overrides else logging.INFO
             if "act_type" not in accepted:
-                logger.info(
-                    "[Locations] %s.score() does not declare a keyword 'act_type' (nor "
-                    "accepts_act_type = True): calling it without the activity type "
-                    "(per-activity weights cannot apply to this scorer).",
+                logger.log(
+                    level,
+                    "[Locations] %s.score() does not take the keyword 'act_type' (named parameter, or "
+                    "**kwargs with accepts_act_type = True): calling it without the activity type, "
+                    "so per-activity weights cannot apply to this scorer%s.",
                     type(scorer).__name__,
+                    " although it has activity_weights" if has_overrides else "",
                 )
             if "deviation_act_types" not in accepted:
-                logger.info(
-                    "[Locations] %s.score() does not declare a keyword 'deviation_act_types' (nor "
-                    "accepts_deviation_act_types = True): it receives the summed 1-D distance "
-                    "deviation, so per-leg distance weights cannot apply to this scorer.",
+                logger.log(
+                    level,
+                    "[Locations] %s.score() does not take the keyword 'deviation_act_types' (named "
+                    "parameter, or **kwargs with accepts_deviation_act_types = True): it receives the "
+                    "summed 1-D distance deviation, so per-leg distance weights cannot apply%s.",
                     type(scorer).__name__,
+                    " and its activity_weights give a recursion-dependent objective (the summed "
+                    "deviation is charged at the type of the activity being placed)"
+                    if has_overrides else "",
                 )
             # keep a reference to the scorer so its id() cannot be reused while cached
             entry = self._scorer_keyword_support[id(scorer)] = (scorer, accepted)

@@ -30,10 +30,8 @@ WEIGHTS = {
     "errand": {"pot_weight": 1.5, "dist_dev_weight": 1.75},
     # "work" has no entry: the global pair applies
 }
-# "end" is left out: Carla._get_anchor_index("end") returns num_legs - 1, which leaves the end side
-# without legs and raises ("No distances given") before and after per-activity weights; the
-# existing suite also keeps it excluded (test_long_chain_multiple_configs_anchor_strategies).
-STRATEGIES = ("lower_middle", "upper_middle", "start")
+# "end" anchors the last placed activity (it crashed on d8d8ae7, see test_end_anchor_strategy_*).
+STRATEGIES = ("lower_middle", "upper_middle", "start", "end")
 HOME = (0.0, 0.0)
 CHAINS = {
     "2-leg": (["shop", "home"], [400.0, 650.0]),
@@ -43,8 +41,9 @@ CHAINS = {
 }
 
 
-def _scorer():
+def _scorer(attr_transform="linear"):
     return Scorer("combined", pot_weight=GLOBAL_PAIR[0], dist_dev_weight=GLOBAL_PAIR[1],
+                  attr_transform=attr_transform,
                   activity_weights=WEIGHTS)
 
 
@@ -59,12 +58,20 @@ def _leg_weight_type(types, i):
     return types[i] if i < n - 1 else types[n - 2]
 
 
-def expected_objective(types, distances, start, end, placed_coords, placed_pots):
+def _attr(p, transform):
+    if transform == "linear":
+        return p
+    if transform == "log":
+        return math.log(max(p, 1e-9))
+    raise ValueError(transform)
+
+
+def expected_objective(types, distances, start, end, placed_coords, placed_pots, transform="linear"):
     n = len(distances)
     points = [tuple(start), *[tuple(c) for c in placed_coords], tuple(end)]
     total = 0.0
     for t, p in zip(types[:-1], placed_pots):
-        total += _pair(t)[0] * p                      # linear attractiveness
+        total += _pair(t)[0] * _attr(p, transform)
     for i, d in enumerate(distances):
         dev = abs(math.dist(points[i], points[i + 1]) - d)
         total -= _pair(_leg_weight_type(types, i))[1] * dev
@@ -105,21 +112,22 @@ def _single_candidate_locations():
     )
 
 
+@pytest.mark.parametrize("transform", ["linear", "log"])
 @pytest.mark.parametrize("solver_cls", [Carla, CarlaSample])
 @pytest.mark.parametrize("chain", list(CHAINS))
-def test_fixed_placement_scores_the_same_under_every_anchor_strategy(solver_cls, chain):
+def test_fixed_placement_scores_the_same_under_every_anchor_strategy(solver_cls, chain, transform):
     types, distances = CHAINS[chain]
     pot_of_id = {f"{t}_0": FIXED_POT[t] for t in FIXED_POT}
     scores = {}
     for strategy in STRATEGIES:
-        solver = solver_cls(_single_candidate_locations(), _scorer(), Selector(),
+        solver = solver_cls(_single_candidate_locations(), _scorer(transform), Selector(),
                             np.random.default_rng(0), anchor_strategy=strategy,
                             candidates_complex_case=1, candidates_two_leg_case=1,
                             number_of_branches=1)
         placed, score = solver.solve_segment(_segment(types, distances))
         assert [leg.to_act_identifier for leg in placed[:-1]] == [f"{t}_0" for t in types[:-1]]
         coords, pots = _placed(placed, pot_of_id)
-        expected = expected_objective(types, distances, HOME, HOME, coords, pots)
+        expected = expected_objective(types, distances, HOME, HOME, coords, pots, transform)
         assert score == pytest.approx(expected, rel=1e-12, abs=1e-9), strategy
         scores[strategy] = score
     # recursion independence, stated directly
@@ -249,7 +257,27 @@ GOLDEN_SCORERS = {
     "weighted_log1p": dict(mode="combined", pot_weight=0.7, dist_dev_weight=0.3, attr_transform="log1p"),
     "pot_heavy": dict(mode="combined", pot_weight=40.0, dist_dev_weight=0.5),
     "geometric": dict(mode="geometric", dist_dev_weight=2.0),
+    # a custom scorer with the old documented signature: the summed-deviation path
+    "legacy_custom": "legacy",
 }
+# "end" crashed on d8d8ae7. "start" recurses unbalanced (30 branches per level is ~30^3 two-leg
+# solves on the 5-leg chain), so carla runs it with fewer branches to keep the test fast
+# (carla_sample keeps its own default of one branch).
+GOLDEN_ANCHORS = {
+    "lower_middle": {"anchor_strategy": "lower_middle"},
+    "upper_middle": {"anchor_strategy": "upper_middle"},
+    "start": {"anchor_strategy": "start", "number_of_branches": 4},
+}
+
+
+class _GoldenLegacyScorer:
+    """Custom scorer with the pre-PR documented signature (no act_type, no deviation columns)."""
+
+    def __init__(self):
+        self.inner = Scorer("combined", pot_weight=0.7, dist_dev_weight=0.3)
+
+    def score(self, *, potentials=None, dist_deviations=None):
+        return self.inner.score(potentials=potentials, dist_deviations=dist_deviations)
 
 
 def _golden_catalog():
@@ -304,12 +332,14 @@ def _golden_scenario(extra_scorer_kwargs=None):
     extra = extra_scorer_kwargs or {}
     out = {}
     for solver in ("carla", "carla_sample"):
-        for anchor in ("lower_middle", "upper_middle"):
+        for anchor, parameters in GOLDEN_ANCHORS.items():
             for sname, skw in GOLDEN_SCORERS.items():
                 def ctx():
+                    scorer = _GoldenLegacyScorer() if skw == "legacy" else Scorer(**skw, **extra)
                     return run.setup(locations_tuple=_golden_catalog(), solver=solver,
-                                     parameters={"anchor_strategy": anchor},
-                                     scorer=Scorer(**skw, **extra), rng_seed=4242)
+                                     parameters={k: v for k, v in parameters.items()
+                                                 if solver == "carla" or k != "number_of_branches"},
+                                     scorer=scorer, rng_seed=4242)
                 rdf, _, valid = run.solve(ctx=ctx(), plans_df=_golden_plans())
                 assert valid
                 ids = [str(x) for x in rdf.sort_values("unique_leg_id").to_act_identifier.tolist()]
@@ -331,3 +361,21 @@ def test_no_override_end_to_end_matches_base_commit(activity_weights):
 
 if __name__ == "__main__":  # regenerate the golden file (only against the base commit!)
     print(json.dumps(_golden_scenario(), indent=1))
+
+
+# ----------------------------------------------------------------------------------------------
+# 5) the "end" anchor strategy (crashed on d8d8ae7) and unknown strategies
+# ----------------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("n_legs", [3, 4, 5, 6])
+def test_end_anchor_strategy_anchors_the_last_placed_activity(n_legs):
+    solver = Carla(_single_candidate_locations(), _scorer(), Selector(), np.random.default_rng(0),
+                   anchor_strategy="end")
+    # mirror image of "start" (index 0): the last activity placed by the solver
+    assert solver._get_anchor_index(n_legs) == n_legs - 2
+
+
+def test_unknown_anchor_strategy_is_rejected_at_construction():
+    with pytest.raises(ValueError, match="anchor_strategy"):
+        Carla(_single_candidate_locations(), _scorer(), Selector(), np.random.default_rng(0),
+              anchor_strategy="middle")

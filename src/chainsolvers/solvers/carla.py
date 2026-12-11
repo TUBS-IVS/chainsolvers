@@ -36,6 +36,14 @@ class CarlaConfig:
     selection_strategy_two_leg_case: str = "top_n"
     max_iterations_complex_case: int = 1000
 
+    ANCHOR_STRATEGIES = ("lower_middle", "upper_middle", "start", "end")
+
+    def __post_init__(self):
+        if self.anchor_strategy not in self.ANCHOR_STRATEGIES:
+            raise ValueError(
+                f"Invalid anchor_strategy {self.anchor_strategy!r}; expected one of {self.ANCHOR_STRATEGIES}."
+            )
+
 
 class Carla:
     """
@@ -112,7 +120,8 @@ class Carla:
 
 
     def _get_anchor_index(self, num_legs: int) -> int:
-        """Anchor index by strategy."""
+        """Anchor index by strategy: the anchor is the destination of leg ``index``, one of the
+        ``num_legs - 1`` placed activities (indices 0 .. num_legs - 2)."""
         if self.config.anchor_strategy == "lower_middle":
             return num_legs // 2 - 1
         if self.config.anchor_strategy == "upper_middle":
@@ -120,7 +129,8 @@ class Carla:
         if self.config.anchor_strategy == "start":
             return 0
         if self.config.anchor_strategy == "end":
-            return num_legs - 1
+            # the last activity placed by the solver (num_legs - 1 would be the fixed segment end)
+            return num_legs - 2
         raise ValueError("Invalid anchor strategy.")
 
 

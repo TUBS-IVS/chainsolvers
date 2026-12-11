@@ -77,8 +77,11 @@ class Scorer:
       charged at the smallest weight among them, see :meth:`score`.
     - For ``act_type=None`` or a type without an entry the global weight applies.
 
-    ``accepts_act_type`` / ``accepts_deviation_act_types`` declare to the solvers that
-    :meth:`score` takes these keywords (see ``Locations._scorer_keywords``).
+    ``accepts_act_type`` / ``accepts_deviation_act_types`` declare that :meth:`score` takes
+    these keywords. The solvers consult them only for a ``score(**kwargs)`` that does not name
+    the keyword (e.g. a forwarding wrapper); an explicit signature always wins, so a subclass
+    that overrides :meth:`score` with the old ``score(*, potentials, dist_deviations)`` signature
+    is called the old way (see ``Locations._scorer_keywords``).
     """
 
     _WEIGHT_KEYS = ("pot_weight", "dist_dev_weight")

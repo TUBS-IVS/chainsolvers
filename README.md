@@ -81,7 +81,7 @@ ctx = cs.setup(
     #     "number_of_branches": 50,
     #     "candidates_complex_case": 100,
     #     "candidates_two_leg_case": 40,
-    #     "anchor_strategy": "lower_middle",
+    #     "anchor_strategy": "lower_middle",  # or "upper_middle", "start", "end" (first / last placed activity)
     #     "selection_strategy_complex_case": "top_n_spatial_downsample",
     #     "selection_strategy_two_leg_case": "top_n",
     #     "max_iterations_complex_case": 100,
@@ -177,7 +177,10 @@ activity in between. The final score of a placed segment is
   never scored. Example `home -> shop -> leisure -> home`: `home->shop` at shop's weight, `shop->leisure` and
   `leisure->home` at leisure's weight.
 - Every leg is charged exactly once. The rule depends only on the segment, not on CARLA's recursion, so the
-  same placement gets the same score under every `anchor_strategy` and for any segment length.
+  same placement gets the same score under every `anchor_strategy` and for any segment length. One
+  pre-existing exception, kept so scores stay bitwise unchanged: when CARLA's ring search for an internal
+  anchor finds candidates without widening the rings, the one-leg sides of that anchor are not charged
+  (their deviation is below 0.01 m there by construction).
 
 **What is leg-exact and what is a heuristic.**
 
@@ -213,13 +216,17 @@ and likewise a custom `selector`. Two optional keywords carry the per-activity i
   envelope) deviation, and `deviation_act_types[j]` is the type column `j` is charged at (a tuple of types
   means "the smallest weight among these types"). Without it, the scorer receives the summed 1-D deviation.
 
-The solver passes a keyword only if your `score` declares a parameter of that name that can be passed by
-keyword (positional-or-keyword or keyword-only), or if the scorer opts in explicitly with a class attribute
-`accepts_act_type = True` / `accepts_deviation_act_types = True` (`cs.Scorer` sets both). A `score(**kwargs)`
-alone does **not** count: a forwarding wrapper cannot vouch for its delegate, so it is called with the legacy
-keywords unless it opts in. A positional-only `act_type` does not count either. The signature is inspected
-once per scorer; a `TypeError` raised inside `score` is never retried. Existing scorers keep working unchanged
-(they just cannot use per-activity weights; this is logged once per scorer at INFO).
+An explicit parameter list wins. The solver passes a keyword if your `score` names it as a parameter that
+can be passed by keyword (positional-or-keyword or keyword-only), and does not pass it if `score` names it
+only positionally or does not name it at all. Only a `score(**kwargs)` that does not name the keyword is asked
+for an explicit opt-in, the class attribute `accepts_act_type = True` / `accepts_deviation_act_types = True`:
+a forwarding wrapper cannot vouch for its delegate, so without the attribute it is called with the legacy
+keywords. `cs.Scorer` names both keywords and also sets both attributes, so a `**kwargs` subclass inherits the
+opt-in, while a subclass that overrides `score` with the old `score(*, potentials, dist_deviations)` signature
+is called the old way. The signature is inspected once per scorer; a `TypeError` raised inside `score` is never
+retried. Existing scorers keep working unchanged; they just cannot use per-activity weights. This is logged
+once per scorer, at INFO, or at WARNING if the scorer has non-empty `activity_weights`: such a scorer gets the
+summed deviation charged at the placed activity's type, which is the recursion-dependent objective.
 `cs.Scorer`, `cs.Selector`, and `cs.ScoreMode` are exported from the package.
 
 
