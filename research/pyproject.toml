@@ -2,7 +2,7 @@
 name = "chainsolvers-eval"
 version = "0.1.0"
 description = "Research / evaluation harness for chainsolvers (NOT distributed). Synthetic-world generation, calibration, survey primitives, and comparison baselines."
-requires-python = ">=3.9"
+requires-python = ">=3.11"
 
 # Depends on the library; never the other way around. The import-direction test in
 # tests/unit enforces that core never imports chainsolvers_eval.
@@ -12,7 +12,7 @@ dependencies = [
     "networkx",
     "pyproj",
     "matplotlib",
-    "pyarrow", # parquet I/O for baked world snapshots (worlds.save_world/load_world)
+    "pyarrow>=26.0.1", # parquet I/O for baked world snapshots (worlds.save_world/load_world)
     "seaborn>=0.13.2",
 ]
 
